@@ -466,13 +466,14 @@ func (ul *udpListener) pumpFromLocal(f *udpFlow, src *net.UDPAddr, key string) {
 				ul.stats.droppedRate.Add(1)
 				continue
 			}
+			// Trafik gonderimden ONCE sayilir: sonra sayilinca, arada kapanan dinleyicinin son Flush'i datagrami kaciriyordu.
+			ul.meter.Add(0, int64(len(data)))
 			if _, err := ul.conn.WriteToUDP(data, src); err != nil {
 				ul.removeFlow(key, f)
 				return
 			}
 			ul.stats.packetsOut.Add(1)
 			ul.stats.bytesOut.Add(int64(len(data)))
-			ul.meter.Add(0, int64(len(data)))
 			ul.touch(f)
 		case <-f.stream.Closed():
 			ul.removeFlow(key, f)
