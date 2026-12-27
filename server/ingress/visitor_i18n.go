@@ -101,8 +101,11 @@ var errorTexts = map[string]text4{
 	"Erişim engellendi.":                                                          {"Erişim engellendi.", "Access denied.", "", ""},
 	"Erişim policy tarafından engellendi.":                                        {"Erişim, site sahibinin kuralları gereği engellendi.", "Access was denied by the site owner's rules.", "", ""},
 	"Bu bölgeden erişime izin verilmiyor. Istek kimligi: %s":                      {"Bu bölgeden erişime izin verilmiyor. İstek kimliği: %s", "Access from your region is not allowed. Request ID: %s", "", ""},
-	secDeniedMessage:                                                                 {secDeniedMessage, "The request was blocked by the security policy.", "", ""},
-	secDeniedMessage + " Istek kimligi: %s":                                          {secDeniedMessage + " İstek kimliği: %s", "The request was blocked by the security policy. Request ID: %s", "", ""},
+
+	// Ayri blok: gofmt surumleri (1.25 / 1.27) hizada anlassin.
+	secDeniedMessage:                        {secDeniedMessage, "The request was blocked by the security policy.", "", ""},
+	secDeniedMessage + " Istek kimligi: %s": {secDeniedMessage + " İstek kimliği: %s", "The request was blocked by the security policy. Request ID: %s", "", ""},
+
 	"İstek hız sınırı aşıldı. Lütfen sonra tekrar deneyin.":                          errRate,
 	"İstek hızı sınırı aşıldı. Lütfen sonra tekrar deneyin.":                         errRate,
 	"Bu tunel icin istek hizi siniri asildi.":                                        errRate,

@@ -5,7 +5,7 @@ import "testing"
 func TestDeviceNameFromHostname(t *testing.T) {
 	for in, want := range map[string]string{
 		"DESKTOP-FU6TVDF":             "desktop-fu6tvdf",
-		"dev-ubuntu":                 "dev-ubuntu",
+		"dev-ubuntu":                  "dev-ubuntu",
 		"web01.ornek.com":             "web01",
 		"  Ali'nin MacBook Pro  ":     "ali-nin-macbook-pro",
 		"a--b":                        "a-b", // cift tire kiraci ayracidir, olusmamali
