@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-27
+
+### Changed
+- Desktop and CLI client version 0.5.4.
+
+### Fixed
+- `zorven settings` said that only the machine's owner sees the machine details. They are shown to you and to members of your organization who can see that machine. The source was already correct in 0.5.3; the published 0.5.3 client binaries carried the old text.
+
 ## [0.5.3] - 2026-12-27
 
 ### Added
