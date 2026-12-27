@@ -351,7 +351,8 @@ onMounted(() => {
     <section v-if="!editing" class="rounded-xl border border-line bg-surface/60">
       <p v-if="pending" class="p-5 text-sm text-fg-muted">...</p>
       <p v-else-if="!posts.length" class="p-5 text-sm text-fg-muted">{{ t('updatesAdmin.empty') }}</p>
-      <table v-else class="w-full text-sm">
+      <div v-else class="overflow-x-auto">
+      <table class="w-full text-sm">
         <thead class="text-left text-xs text-fg-muted">
           <tr>
             <th class="px-4 py-2">{{ t('updatesAdmin.colTitle') }}</th>
@@ -378,6 +379,7 @@ onMounted(() => {
           </tr>
         </tbody>
       </table>
+      </div>
       <ListPager class="px-4 pb-3" :list="pager" />
     </section>
 

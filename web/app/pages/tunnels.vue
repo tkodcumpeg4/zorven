@@ -2,7 +2,7 @@
 import { dateLocale } from '~/plugins/i18n'
 import {
   DEFAULT_TTL_SEC, TTL_PRESETS_SEC, checkTunnelName, isExpiringSoon, isValidTtl, normalizeTarget,
-  randomEphemeralName, remainingLabel, remainingMs, tunnelUrl, usedTunnelLabels,
+  addressPreview, alsoFqdn, primaryFqdn, randomEphemeralName, remainingLabel, remainingMs, tunnelUrl, usedTunnelLabels,
 } from '~/lib/ephemeral'
 import type { Tunnel, Client, Hostname, TunnelAccessMode, TunnelAccessInput, IPAllowlistRule, TunnelProto, TunnelExposure, TunnelReplica, TunnelMetricsResp, TCPLiveStats, TCPStatMinute, TunnelLBConfig, LBBackendStatus, LBStrategy, TunnelUDPConfig, UDPLiveStats, UDPStatMinute, GameStatus, TunnelDoor, DoorGrant, AccessEvent, AccessEventSummary } from '~/types/api'
 // TrafficPolicy/TrafficConfig useApi üzerinden kullanılıyor; burada form state yerel tiptir.
@@ -12,7 +12,7 @@ const { t, te } = useI18n()
 const toast = useToast()
 const { relativeTime } = useFormat()
 const { openUpgrade, loadBillingData } = useBilling()
-const { githubEnabled, googleEnabled, platformDomain } = useAuth()
+const { githubEnabled, googleEnabled, platformDomain, tunnelDomain, tenantSlug } = useAuth()
 const { isPrivileged } = useRole()
 const anyOAuthProvider = computed(() => githubEnabled.value || googleEnabled.value)
 // Rezerve-port bağlantı adresi için platform apex (ör. app.zorven.app → zorven.app).
@@ -42,12 +42,26 @@ const protectedMap = reactive<Record<string, boolean>>({})
 const form = reactive({
   name: '',
   client_id: '',
+  proto: 'http' as TunnelProto,
   target: 'http://localhost:8000',
   hostname_id: '',
 })
+const RAW_PORT = '__port__'
+const DEFAULT_TARGETS: Record<TunnelProto, string> = { http: 'http://localhost:8000', tcp: 'localhost:25565', udp: 'localhost:19132' }
+// Tur degisince adres secenekleri de degisir: HTTP alan adi ister; TCP genel port ya da alan adi (SNI);
+// UDP yalniz genel port. Kullanicinin yazdigi hedefe dokunulmaz, yalniz ornek deger yenilenir.
+watch(() => form.proto, (p, old) => {
+  form.hostname_id = p === 'http' ? '' : RAW_PORT
+  if (!form.target.trim() || form.target === DEFAULT_TARGETS[old]) form.target = DEFAULT_TARGETS[p]
+})
 
 /** Tünelin gösterilecek adları. */
-const namesOf = (tn: Tunnel) => (tn.hostnames ?? []).map(h => h.fqdn)
+const namesOf = (tn: Tunnel) => (tn.hostnames ?? []).map(h => primaryFqdn(h))
+/** Ikincil (platform alani) adresler; ZORVEN_TUNNEL_DOMAIN kapaliyken bos. */
+const alsoOf = (tn: Tunnel) => (tn.hostnames ?? []).map(h => alsoFqdn(h)).filter(Boolean)
+/** Yeni tunel formu: adin sonunda hangi alanla yayinlanacagi onizlemesi. */
+const formPreview = computed(() => addressPreview(form.name, tenantSlug.value, tunnelDomain.value, platformDomain.value))
+const ephPreview = computed(() => addressPreview(ephForm.name, tenantSlug.value, tunnelDomain.value, platformDomain.value))
 
 /** Henüz hiçbir tünele bağlanmamış boşta duran domainler */
 const unattachedHostnames = computed(() => hostnames.value.filter(h => !h.tunnel_id))
@@ -398,6 +412,7 @@ async function openSettings(tn: Tunnel, tab: SettingsTab = 'general') {
   generalForm.enabled = tn.enabled
   generalForm.client_id = tn.client_id
   attachDomainId.value = ''
+  nameForm.name = ''
   protoForm.proto = tn.proto || 'http'
   protoForm.exposure = (tn.exposure && tn.exposure !== 'auto') ? tn.exposure : 'port'
   ipRules.value = []
@@ -856,6 +871,36 @@ async function saveGeneral() {
   }
 }
 
+// Tünele ad ver: kiracı kapsamlı yeni bir ad oluşturup doğrudan bu tünele bağlar (adsız TCP/UDP tünelleri dahil).
+const nameForm = reactive({ name: '' })
+const nameSaving = ref(false)
+const nameInput = ref<HTMLInputElement | null>(null)
+const nameError = computed(() => (nameForm.name.trim() ? checkTunnelName(nameForm.name, usedTunnelLabels(hostnames.value)) : ''))
+const namePreview = computed(() => addressPreview(nameForm.name, tenantSlug.value, tunnelDomain.value, platformDomain.value))
+async function addTunnelName() {
+  const tn = accessTunnel.value
+  const name = nameForm.name.trim().toLowerCase()
+  if (!tn || !name || nameError.value || nameSaving.value) return
+  nameSaving.value = true
+  try {
+    const h = await api.createHostname(name, tn.id)
+    hostnames.value = [...hostnames.value, h]
+    tn.hostnames = [...(tn.hostnames ?? []), h]
+    nameForm.name = ''
+    toast.success(t('tunnels.nameAdded'))
+  } catch (err: any) {
+    toast.error(hostnameError(err, t('tunnels.nameAddFailed')))
+  } finally {
+    nameSaving.value = false
+  }
+}
+/** Listedeki "Ad ver" düğmesi: ayarları açar ve ad kutusuna odaklanır. */
+async function nameTunnel(tn: Tunnel) {
+  await openSettings(tn)
+  await nextTick()
+  nameInput.value?.focus()
+}
+
 // Boşta bir domaini bu tünele bağla.
 async function attachDomain() {
   const tn = accessTunnel.value
@@ -1063,14 +1108,17 @@ async function submit() {
       name: form.name.trim(),
       client_id: form.client_id,
       target: form.target.trim(),
-      hostname_id: form.hostname_id === '__none__' ? undefined : (form.hostname_id || undefined),
+      hostname_id: ['__none__', RAW_PORT].includes(form.hostname_id) ? undefined : (form.hostname_id || undefined),
       no_domain: form.hostname_id === '__none__',
+      ...(form.proto === 'http' ? {} : { proto: form.proto, exposure: form.hostname_id === RAW_PORT ? 'port' as const : 'sni' as const }),
     })
     void pager.reload(true)
     form.name = ''
-    form.hostname_id = ''
+    form.hostname_id = form.proto === 'http' ? '' : RAW_PORT
     hostnames.value = await api.listHostnames()
-    toast.success(t('tunnels.created'))
+    toast.success(created.public_port
+      ? t('tunnels.createdPort', { address: `${created.public_host || platformHost.value}:${created.public_port}` })
+      : t('tunnels.created'))
     loadBillingData()
   } catch (e: any) {
     const code = apiErrorCode(e)
@@ -1133,8 +1181,8 @@ const ephClientOffline = computed(() => {
 const ephCanSubmit = computed(() =>
   !ephSaving.value && !!ephForm.client_id && !ephNameError.value && !!ephTarget.value && isValidTtl(ephForm.ttl))
 const ephAddress = computed(() => {
-  const fqdn = ephResult.value?.hostnames?.[0]?.fqdn
-  return fqdn ? tunnelUrl(fqdn) : ''
+  const h = ephResult.value?.hostnames?.[0]
+  return h ? tunnelUrl(primaryFqdn(h)) : ''
 })
 
 function openEphemeral() {
@@ -1268,12 +1316,24 @@ function ephBadgeClass(tn: Tunnel): string {
           {{ t('tunnels.ephBtn') }}
         </button>
       </template>
-      <form class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_160px_1fr_180px_auto]" @submit.prevent="submit">
+      <form class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_90px_150px_1fr_230px_auto]" @submit.prevent="submit">
         <div>
           <label for="name" class="label-sys mb-1 block">{{ t('tunnels.name') }}</label>
           <input id="name" v-model="form.name" placeholder="api"
                  class="w-full rounded border border-line bg-bg px-2.5 py-1.5 font-mono text-sm
                         placeholder:text-fg-subtle focus:border-accent">
+          <p v-if="formPreview && (!form.hostname_id || form.hostname_id === RAW_PORT)" class="mt-1 break-all font-mono text-[11px] text-fg-muted" data-testid="tunnel-address-preview">{{ t('tunnels.addressPreview', { address: formPreview }) }}</p>
+        </div>
+
+        <div>
+          <label for="tunnelProto" class="label-sys mb-1 block">{{ t('tunnels.typeLabel') }}</label>
+          <select id="tunnelProto" v-model="form.proto" data-testid="tunnel-proto"
+                  class="w-full cursor-pointer rounded border border-line bg-bg px-2.5 py-1.5
+                         font-mono text-sm focus:border-accent">
+            <option value="http">HTTP</option>
+            <option value="tcp">TCP</option>
+            <option value="udp">UDP</option>
+          </select>
         </div>
 
         <div>
@@ -1294,15 +1354,18 @@ function ephBadgeClass(tn: Tunnel): string {
         </div>
 
         <div>
-          <label for="domainSelect" class="label-sys mb-1 block">{{ t('tunnels.domainOptional') }}</label>
+          <label for="domainSelect" class="label-sys mb-1 block">{{ form.proto === 'http' ? t('tunnels.domainOptional') : t('tunnels.addressLabel') }}</label>
           <select id="domainSelect" v-model="form.hostname_id"
                   class="w-full cursor-pointer rounded border border-line bg-bg px-2.5 py-1.5
                          font-mono text-sm focus:border-accent">
-            <option value="">{{ t('tunnels.autoDomain') }}</option>
-            <option value="__none__">{{ t('tunnels.noDomain') }}</option>
-            <option v-for="h in unattachedHostnames" :key="h.id" :value="h.id">
-              {{ h.fqdn }}
-            </option>
+            <option v-if="form.proto !== 'http'" :value="RAW_PORT">{{ t('tunnels.addressPort') }}</option>
+            <template v-if="form.proto !== 'udp'">
+              <option value="">{{ form.proto === 'http' ? t('tunnels.autoDomain') : t('tunnels.addressSniAuto') }}</option>
+              <option v-if="form.proto === 'http'" value="__none__">{{ t('tunnels.noDomain') }}</option>
+              <option v-for="h in unattachedHostnames" :key="h.id" :value="h.id">
+                {{ form.proto === 'http' ? primaryFqdn(h) : t('tunnels.addressSni', { name: primaryFqdn(h) }) }}
+              </option>
+            </template>
           </select>
         </div>
 
@@ -1315,8 +1378,9 @@ function ephBadgeClass(tn: Tunnel): string {
           </button>
         </div>
 
-        <p v-if="!pending && !clients.length" class="text-sm text-fg-muted sm:col-span-2 lg:col-span-5">{{ t('tunnels.noClients') }}</p>
-        <p v-if="formError" class="text-sm text-danger sm:col-span-2 lg:col-span-5" role="alert">{{ formError }}</p>
+        <p v-if="form.proto !== 'http'" class="text-xs text-fg-muted sm:col-span-2 lg:col-span-6" data-testid="tunnel-proto-hint">{{ form.hostname_id === RAW_PORT ? t('tunnels.addressPortHint') : t('tunnels.addressSniHint') }}</p>
+        <p v-if="!pending && !clients.length" class="text-sm text-fg-muted sm:col-span-2 lg:col-span-6">{{ t('tunnels.noClients') }}</p>
+        <p v-if="formError" class="text-sm text-danger sm:col-span-2 lg:col-span-6" role="alert">{{ formError }}</p>
       </form>
     </PanelFrame>
 
@@ -1340,7 +1404,21 @@ function ephBadgeClass(tn: Tunnel): string {
             <tr v-for="tn in tunnels" :key="tn.id" class="hover:bg-surface-2/40">
               <td class="px-4 py-2.5 font-mono text-xs">
                 <p v-for="fqdn in namesOf(tn)" :key="fqdn" class="truncate">{{ fqdn }}</p>
+                <p v-for="also in alsoOf(tn)" :key="`also-${also}`" class="truncate text-[11px] text-fg-subtle" :title="t('tunnels.alsoAt')">{{ t('tunnels.alsoAt') }} {{ also }}</p>
                 <span v-if="!namesOf(tn).length" class="text-fg-subtle">{{ t('tunnels.noName') }}</span>
+                <button
+                  v-if="!namesOf(tn).length && tn.exposure !== 'private'"
+                  type="button"
+                  class="ml-2 inline-flex cursor-pointer items-center gap-1 rounded border border-line px-1.5 py-0.5 font-sans text-[10px] text-fg-muted hover:border-accent hover:text-accent"
+                  data-testid="tunnel-name-btn"
+                  @click="nameTunnel(tn)"
+                >
+                  <Icon name="lucide:pencil" class="size-3" />{{ t('tunnels.nameAdd') }}
+                </button>
+                <p v-if="tn.proto === 'tcp' || tn.proto === 'udp'" class="mt-1 flex flex-wrap items-center gap-1.5" data-testid="tunnel-raw-badge">
+                  <span class="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">{{ tn.proto.toUpperCase() }}</span>
+                  <span v-if="tn.public_port" class="text-fg">{{ tn.public_host || platformHost }}:{{ tn.public_port }}</span>
+                </p>
                 <p v-if="tn.ephemeral" class="mt-1">
                   <span
                     class="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-sans text-[10px] font-medium"
@@ -1494,6 +1572,7 @@ function ephBadgeClass(tn: Tunnel): string {
             <p v-if="ephNameError === 'invalid'" class="mt-1 text-[11px] text-danger" role="alert">{{ t('tunnels.ephNameInvalid') }}</p>
             <p v-else-if="ephNameError === 'taken'" class="mt-1 text-[11px] text-danger" role="alert">{{ t('tunnels.ephNameTaken') }}</p>
             <p v-else class="mt-1 text-[11px] text-fg-muted">{{ t('tunnels.ephNameHint') }}</p>
+            <p v-if="ephPreview && !ephNameError" class="mt-1 break-all font-mono text-[11px] text-fg-muted" data-testid="eph-address-preview">{{ t('tunnels.addressPreview', { address: ephPreview }) }}</p>
           </div>
 
           <div>
@@ -1624,17 +1703,34 @@ function ephBadgeClass(tn: Tunnel): string {
             <span class="label-sys block">{{ t('tunnels.domainsLabel') }}</span>
             <ul v-if="accessTunnel.hostnames && accessTunnel.hostnames.length" class="divide-y divide-line rounded border border-line">
               <li v-for="h in accessTunnel.hostnames" :key="h.id" class="flex items-center justify-between gap-2 px-3 py-2">
-                <span class="truncate font-mono text-xs text-fg">{{ h.fqdn }}</span>
+                <span class="truncate font-mono text-xs text-fg">{{ primaryFqdn(h) }}<span v-if="alsoFqdn(h)" class="block text-[11px] text-fg-subtle">{{ t('tunnels.alsoAt') }} {{ alsoFqdn(h) }}</span></span>
                 <button class="shrink-0 rounded p-1 text-fg-muted hover:bg-danger/10 hover:text-danger" :aria-label="t('tunnels.domainDetach')" @click="detachDomain(h)">
                   <Icon name="lucide:unlink" class="size-3.5" />
                 </button>
               </li>
             </ul>
             <p v-else class="text-[11px] text-fg-subtle">{{ t('tunnels.noDomainAttached') }}</p>
+            <div v-if="accessTunnel.exposure !== 'private'">
+              <div class="flex gap-2">
+                <input
+                  ref="nameInput" v-model="nameForm.name" :placeholder="t('tunnels.nameNewPlaceholder')" :aria-label="t('tunnels.nameAdd')"
+                  autocapitalize="none" autocomplete="off" spellcheck="false" data-testid="tunnel-name-input"
+                  class="min-w-0 flex-1 rounded border border-line bg-bg px-2.5 py-1.5 font-mono text-xs placeholder:text-fg-subtle focus:border-accent"
+                  @keydown.enter.prevent="addTunnelName"
+                >
+                <button :disabled="nameSaving || !nameForm.name.trim() || !!nameError" data-testid="tunnel-name-add" class="shrink-0 rounded bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition-opacity hover:opacity-90 disabled:opacity-50" @click="addTunnelName">
+                  {{ t('tunnels.nameAdd') }}
+                </button>
+              </div>
+              <p v-if="nameError === 'invalid'" class="mt-1 text-[11px] text-danger" role="alert">{{ t('tunnels.ephNameInvalid') }}</p>
+              <p v-else-if="nameError === 'taken'" class="mt-1 text-[11px] text-danger" role="alert">{{ t('tunnels.ephNameTaken') }}</p>
+              <p v-else-if="nameForm.name.trim() && namePreview" class="mt-1 break-all font-mono text-[11px] text-fg-muted" data-testid="tunnel-name-preview">{{ t('tunnels.addressPreview', { address: namePreview }) }}</p>
+              <p v-if="accessTunnel.public_port" class="mt-1 text-[11px] text-fg-subtle" data-testid="tunnel-name-port-hint">{{ t('tunnels.namePortHint', { address: `${accessTunnel.public_host || platformHost}:${accessTunnel.public_port}` }) }}</p>
+            </div>
             <div class="flex gap-2">
               <select v-model="attachDomainId" class="flex-1 cursor-pointer rounded border border-line bg-bg px-2.5 py-1.5 font-mono text-xs focus:border-accent">
                 <option value="">{{ t('tunnels.attachDomainSelect') }}</option>
-                <option v-for="h in unattachedHostnames" :key="h.id" :value="h.id">{{ h.fqdn }}</option>
+                <option v-for="h in unattachedHostnames" :key="h.id" :value="h.id">{{ primaryFqdn(h) }}</option>
               </select>
               <button :disabled="domainSaving || !attachDomainId" class="shrink-0 rounded bg-accent px-3 py-1.5 text-xs font-medium text-on-accent transition-opacity hover:opacity-90 disabled:opacity-50" @click="attachDomain">
                 {{ t('tunnels.domainAttach') }}
@@ -1942,7 +2038,7 @@ function ephBadgeClass(tn: Tunnel): string {
         </div>
 
         <!-- GUVENLIK: WAF + Geo (ZTNA Z3) -->
-        <TunnelSecurityPanel v-else-if="settingsTab === 'security' && accessTunnel" :tunnel-id="accessTunnel.id" :privileged="isPrivileged" :proto="accessTunnel.proto || 'http'" />
+        <TunnelSecurityPanel v-else-if="settingsTab === 'security' && accessTunnel" :subject-id="accessTunnel.id" :privileged="isPrivileged" :proto="accessTunnel.proto || 'http'" />
 
         <!-- MCP MODU (M3/M4) -->
         <TunnelMcpPanel v-else-if="settingsTab === 'mcp' && accessTunnel" :tunnel-id="accessTunnel.id" :privileged="isPrivileged" />
@@ -2639,12 +2735,13 @@ function ephBadgeClass(tn: Tunnel): string {
   outline: none;
 }
 .help-tip::after {
-  /* Balon simgenin ALTINDA ve ortalanir: modal icinde sola acilan balon
-     pencerenin sol kenarinda kesiliyordu. Alta acilan balon kaydirma alanini
+  /* Balon simgenin ALTINDA acilir ve sag kenari simgeye hizalanir: simgeler satirin
+     saginda durur; ortalanan balon gorunmezken bile pencereyi ~110 px yana tasiriyor,
+     bir kutuya odaklaninca icerik sola kayiyordu. Alta acilan balon kaydirma alanini
      buyuttugu icin gerekirse kaydirarak okunur; ustte kesilen okunamazdi. */
   content: attr(data-tip);
   position: absolute;
-  left: 50%;
+  right: -4px;
   top: calc(100% + 8px);
   width: max-content;
   max-width: min(280px, calc(100vw - 32px));
@@ -2658,7 +2755,7 @@ function ephBadgeClass(tn: Tunnel): string {
   text-align: left;
   opacity: 0;
   visibility: hidden;
-  transform: translateX(-50%) translateY(-4px);
+  transform: translateY(-4px);
   transition: opacity 0.15s ease, transform 0.15s ease;
   z-index: 30;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
@@ -2668,7 +2765,7 @@ function ephBadgeClass(tn: Tunnel): string {
 .help-tip:focus-visible::after {
   opacity: 1;
   visibility: visible;
-  transform: translateX(-50%) translateY(0);
+  transform: translateY(0);
 }
 
 /* Modal açılışı: yumuşak beliriş. */

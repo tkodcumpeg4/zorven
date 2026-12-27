@@ -170,18 +170,38 @@ func TestClipImageChunkAppliesToClipboard(t *testing.T) {
 
 func TestScreenInfoGatedByFeature(t *testing.T) {
 	r := newWireRig(t)
-	r.sm.sendScreenInfo(r.ctx, "s1", 1, 3) // bayrak yok: eski sunucu hic gormez
+	r.sm.sendScreenInfo(r.ctx, "s1", 1, 3, 0, 0) // bayrak yok: eski sunucu hic gormez
 	r.none(t)
 	r.cs.screenInfo = true
-	r.sm.sendScreenInfo(r.ctx, "s1", 1, 3)
+	r.sm.sendScreenInfo(r.ctx, "s1", 1, 3, 0, 0)
 	var m protocol.ScreenInfo
 	if err := json.Unmarshal(r.next(t).data, &m); err != nil || m.Type != protocol.TypeScreenInfo || m.Displays != 3 || m.Display != 1 || m.SessionID != "s1" {
 		t.Fatalf("%+v %v", m, err)
 	}
 	// Gecersiz secili indeks / sayi duzeltilir.
-	r.sm.sendScreenInfo(r.ctx, "s1", 5, 0)
+	r.sm.sendScreenInfo(r.ctx, "s1", 5, 0, 0, 0)
 	if err := json.Unmarshal(r.next(t).data, &m); err != nil || m.Displays != 1 || m.Display != 0 {
 		t.Fatalf("%+v %v", m, err)
+	}
+}
+
+// Gercek ekran boyutu: gecerliyse mesaja girer; bilinmiyor ya da sacma degerde alanlar HIC gonderilmez
+// (eski sunucu/panel icin mesaj eskisiyle ayni kalir).
+func TestScreenInfoCarriesSourceSize(t *testing.T) {
+	r := newWireRig(t)
+	r.cs.screenInfo = true
+	r.sm.sendScreenInfo(r.ctx, "s1", 0, 1, 2560, 1440)
+	raw := r.next(t).data
+	var m protocol.ScreenInfo
+	if err := json.Unmarshal(raw, &m); err != nil || m.Width != 2560 || m.Height != 1440 || !m.Valid() {
+		t.Fatalf("%+v %v", m, err)
+	}
+	for _, c := range [][2]int{{0, 0}, {-5, 100}, {protocol.ScreenInfoMaxDim + 1, 100}, {1920, 0}} {
+		r.sm.sendScreenInfo(r.ctx, "s1", 0, 1, c[0], c[1])
+		raw = r.next(t).data
+		if strings.Contains(string(raw), "width") || strings.Contains(string(raw), "height") {
+			t.Fatalf("gecersiz boyut (%v) mesaja girmemeli: %s", c, raw)
+		}
 	}
 }
 

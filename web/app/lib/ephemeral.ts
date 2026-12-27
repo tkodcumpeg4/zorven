@@ -65,7 +65,7 @@ export function checkTunnelName(raw: string, usedNames: ReadonlySet<string> = ne
   return ''
 }
 
-/** Kapsamli adlardan ("api--acme.zorven.app") kullanilan tunel etiketlerini cikarir. */
+/** Kapsamli adlardan ("api--acme.zorven.dev") kullanilan tunel etiketlerini cikarir. */
 export function usedTunnelLabels(hostnames: ReadonlyArray<{ fqdn: string, type?: string }>): Set<string> {
   const out = new Set<string>()
   for (const h of hostnames) {
@@ -115,6 +115,31 @@ export function remainingLabel(ms: number): RemainingLabel {
 /** Son 5 dakika: rozet uyari rengine doner. */
 export function isExpiringSoon(ms: number): boolean {
   return ms > 0 && ms <= 5 * 60 * 1000
+}
+
+/**
+ * Sunucunun verdigi birincil adres (ZORVEN_TUNNEL_DOMAIN acikken icerik alani); yoksa saklanan ad.
+ * Adres ASLA istemcide platform alani + etiketten uretilmez: calisan adresi yalniz sunucu bilir
+ * (ornegin bir site ayni etiketi tasiyorsa tunelin gercek adresi platform alanindadir).
+ */
+export function primaryFqdn(h: { fqdn: string, primary_fqdn?: string }): string {
+  return h.primary_fqdn || h.fqdn
+}
+
+/** Ayni rotanin ikincil (platform alani) adresi; yoksa bos. */
+export function alsoFqdn(h: { fqdn: string, primary_fqdn?: string, also_fqdn?: string }): string {
+  return h.primary_fqdn && h.also_fqdn && h.also_fqdn !== h.primary_fqdn ? h.also_fqdn : ''
+}
+
+/**
+ * Yeni tunel formu onizlemesi: "<ad>--<kiraci>.<alan>". Alan, sunucunun bildirdigi icerik alani (varsa), yoksa
+ * platform alani. Yalniz GOSTERIM onizlemesidir; asil ad sunucudan doner.
+ */
+export function addressPreview(name: string, slug: string, tunnelDomain: string, platformDomain: string): string {
+  const n = name.trim().toLowerCase()
+  const dom = tunnelDomain || platformDomain
+  if (!n || !slug || !dom) return ''
+  return `${n}--${slug}.${dom}`
 }
 
 /** Tunel adresi (genel ad): HTTPS. */

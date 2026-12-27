@@ -134,6 +134,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 	for i := range tuns {
 		// Adlar ayri tabloda; detay ekraninda gorunmeleri gerekiyor.
 		if names, err := s.Store.ListHostnamesByTunnel(r.Context(), tenantID, tuns[i].ID); err == nil {
+			s.decorateHostnames(names)
 			tuns[i].Hostnames = names
 		}
 	}

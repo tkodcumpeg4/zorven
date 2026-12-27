@@ -28,7 +28,8 @@ func (h *Handler) shouldShowInterstitial(tun store.HostRoute, r *http.Request) b
 	// Yalnizca platform-domain (*.zorven.app) tunelleri. Ozel domainler sahibinin
 	// kontrolundedir; interstitial gosterilmez.
 	host := normalizeHost(r.Host)
-	if host != h.PlatformDomain && !strings.HasSuffix(host, "."+h.PlatformDomain) {
+	if host != h.PlatformDomain && !strings.HasSuffix(host, "."+h.PlatformDomain) &&
+		!(h.contentDomain() != "" && strings.HasSuffix(host, "."+h.contentDomain())) {
 		return false
 	}
 	// Yalnizca ucretsiz katman (bos plan = free).
@@ -60,12 +61,13 @@ func (h *Handler) shouldShowInterstitial(tun store.HostRoute, r *http.Request) b
 // serveInterstitial, uyari ara-sayfasini yazar (HTTP 200).
 func (h *Handler) serveInterstitial(w http.ResponseWriter, r *http.Request) {
 	host := html.EscapeString(normalizeHost(r.Host))
-	page := strings.ReplaceAll(interstitialHTML, "{{HOST}}", host)
+	page := strings.ReplaceAll(localizePage(interstitialHTML, visitorLang(r)), "{{HOST}}", host)
 	page = strings.ReplaceAll(page, "{{PLATFORM}}", html.EscapeString(h.PlatformDomain))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept, Accept-Language")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(page))
 }
@@ -77,18 +79,19 @@ func (h *Handler) serveSuspended(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept, Accept-Language")
 	w.WriteHeader(http.StatusUnavailableForLegalReasons) // 451
-	_, _ = w.Write([]byte(suspendedHTML))
+	_, _ = w.Write([]byte(localizePage(suspendedHTML, visitorLang(r))))
 }
 
 const suspendedHTML = `<!doctype html>
-<html lang="tr">
+<html lang="{{LANG}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<title>Askıya alındı · zorven</title>
+<title>{{T:suspTitle}} · zorven</title>
 <style>
   :root { color-scheme: dark; }
   body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px;
@@ -100,21 +103,21 @@ const suspendedHTML = `<!doctype html>
 </head>
 <body>
   <div class="card">
-    <h1>Bu bağlantı askıya alındı</h1>
-    <p>Bu Zorven bağlantısı, kötüye kullanım politikası gereği erişime kapatılmıştır.</p>
-    <p>Bir hata olduğunu düşünüyorsanız <strong>abuse@zorven.app</strong> adresiyle iletişime geçin.</p>
+    <h1>{{T:suspHeading}}</h1>
+    <p>{{T:suspBody}}</p>
+    <p>{{T:suspContact}}</p>
   </div>
 </body>
 </html>`
 
 const interstitialHTML = `<!doctype html>
-<html lang="tr">
+<html lang="{{LANG}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<title>Uyarı · {{HOST}}</title>
+<title>{{T:warnTitle}} · {{HOST}}</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -166,33 +169,29 @@ const interstitialHTML = `<!doctype html>
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2c3 3 6 4 8 4 0 6-3 11-8 14-5-3-8-8-8-14 2 0 5-1 8-4Z" stroke="#22C55E" stroke-width="1.6" stroke-linejoin="round"/></svg>
       <span>zorven</span>
     </div>
-    <h1>Devam etmeden önce</h1>
-    <p>Erişmek üzere olduğunuz adres <span class="host">{{HOST}}</span>, bir kullanıcı tarafından Zorven üzerinden paylaşılan geçici bir bağlantıdır.</p>
-    <div class="warn">
-      Bu içerik <strong>Zorven tarafından doğrulanmamıştır</strong>. Bu sayfaya
-      şifre, kredi kartı, kimlik veya başka kişisel/finansal bilgilerinizi
-      yalnızca site sahibine <strong>güveniyorsanız</strong> girin.
-    </div>
+    <h1>{{T:warnHeading}}</h1>
+    <p>{{T:warnIntro}}</p>
+    <div class="warn">{{T:warnBody}}</div>
     <div class="actions">
-      <button id="go" type="button">Anladım, devam et</button>
-      <button class="report" id="rep" type="button" aria-expanded="false" aria-controls="repform">Bu siteyi bildir</button>
+      <button id="go" type="button">{{T:warnGo}}</button>
+      <button class="report" id="rep" type="button" aria-expanded="false" aria-controls="repform">{{T:repOpen}}</button>
     </div>
     <form id="repform" class="repform" method="post" action="/.zorven/report" hidden>
-      <label for="repcat">Neden bildiriyorsunuz?</label>
+      <label for="repcat">{{T:repWhy}}</label>
       <select id="repcat" name="category">
-        <option value="phishing">Kimlik avı (phishing)</option>
-        <option value="malware">Kötü amaçlı yazılım</option>
-        <option value="scam">Dolandırıcılık</option>
-        <option value="illegal">Yasa dışı içerik</option>
-        <option value="other">Diğer</option>
+        <option value="phishing">{{T:repPhishing}}</option>
+        <option value="malware">{{T:repMalware}}</option>
+        <option value="scam">{{T:repScam}}</option>
+        <option value="illegal">{{T:repIllegal}}</option>
+        <option value="other">{{T:repOther}}</option>
       </select>
-      <label for="repdetail">Ayrıntı (isteğe bağlı)</label>
-      <textarea id="repdetail" name="detail" maxlength="1000" rows="3" placeholder="Ne gördünüz?"></textarea>
+      <label for="repdetail">{{T:repDetail}}</label>
+      <textarea id="repdetail" name="detail" maxlength="1000" rows="3" placeholder="{{T:repDetailPh}}"></textarea>
       <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-      <p class="repnote">Kötüye kullanımı önlemek için bildirimle birlikte IP adresiniz ve tarayıcı bilgileriniz kaydedilir.</p>
-      <button type="submit" class="repsend">Bildirimi gönder</button>
+      <p class="repnote">{{T:repNote}}</p>
+      <button type="submit" class="repsend">{{T:repSend}}</button>
     </form>
-    <div class="foot">Bu uyarı ücretsiz Zorven bağlantılarında bir kez gösterilir.</div>
+    <div class="foot">{{T:warnFoot}}</div>
   </div>
   <script>
     document.getElementById('rep').addEventListener('click', function () {

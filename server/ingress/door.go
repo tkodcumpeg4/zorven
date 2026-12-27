@@ -295,7 +295,7 @@ func (h *Handler) doorConnectAddr(tun store.HostRoute) string {
 		if d.TunnelHost == "" {
 			return ""
 		}
-		return d.TunnelHost + ":443"
+		return h.hostsPrimary(d.TunnelHost) + ":443"
 	}
 	host := h.PlatformDomain
 	if h.PortHost != nil {
@@ -304,7 +304,7 @@ func (h *Handler) doorConnectAddr(tun store.HostRoute) string {
 		}
 	}
 	if host == "" {
-		host = d.TunnelHost
+		host = h.hostsPrimary(d.TunnelHost)
 	}
 	if host == "" || d.PublicPort == 0 {
 		return ""

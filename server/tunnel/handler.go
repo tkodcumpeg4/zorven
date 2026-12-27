@@ -25,6 +25,7 @@ import (
 	"github.com/tkodcumpeg4/zorven/server/obs"
 	"github.com/tkodcumpeg4/zorven/server/ratelimit"
 	"github.com/tkodcumpeg4/zorven/server/store"
+	"github.com/tkodcumpeg4/zorven/server/tenanthost"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -44,6 +45,9 @@ type Handler struct {
 
 	// PlatformDomain, otomatik olusturulan tunellere hostname atamak icin kullanilir.
 	PlatformDomain string
+
+	// TenantHosts (ZORVEN_TUNNEL_DOMAIN): ajana gonderilen adlarin birincil (icerik alani) gosterimi; nil = kapali.
+	TenantHosts *tenanthost.Mapper
 
 	// Entitlements, otomatik tunel acilirken kota kontrolu yapar (nil ise kontrol atlanir).
 	Entitlements *entitlements.Service
@@ -320,6 +324,17 @@ func (h *Handler) handshake(ctx context.Context, s *Session) error {
 	}); err != nil {
 		h.Log.Warn("cihaz bilgisi kaydedilemedi", "client", s.ClientID, "hata", err)
 	}
+	// Ad verilmeden olusturulan istemci ilk baglantisinda bilgisayarinin adini alir (bir kez, tuneli yokken).
+	if ns, ok := h.Store.(store.ClientNamingStore); ok {
+		if name := deviceNameFromHostname(hello.Hostname); name != "" {
+			if changed, err := ns.ClaimAutoName(ctx, s.ClientID, name); err != nil {
+				h.Log.Warn("istemci adi bilgisayar adindan alinamadi", "client", s.ClientID, "hata", err)
+			} else if changed {
+				h.Log.Info("istemci adi bilgisayar adindan alindi", "client", s.ClientID, "eski", s.ClientName, "yeni", name)
+				s.ClientName = name
+			}
+		}
+	}
 
 	// Yetenek pazarligi: istemci akis kontrolunu destekliyorsa etkinlestir.
 	// Eski istemciler Features gondermez -> flowControl false kalir ve davranis
@@ -520,7 +535,7 @@ func (h *Handler) handshake(ctx context.Context, s *Session) error {
 
 	byTunnel := make(map[string][]string, len(tunnels))
 	for _, n := range names {
-		byTunnel[n.TunnelID] = append(byTunnel[n.TunnelID], n.FQDN)
+		byTunnel[n.TunnelID] = append(byTunnel[n.TunnelID], h.TenantHosts.PrimaryOnly(n.FQDN))
 	}
 
 	specs := make([]protocol.TunnelSpec, 0, len(tunnels))
@@ -720,4 +735,36 @@ func sanitizeTunnelName(s string) string {
 		return "port"
 	}
 	return res
+}
+
+// deviceNameFromHostname bilgisayar adini istemci adina cevirir: alan adi eki atilir, kucuk harfe cevrilir,
+// harf/rakam/tire disindaki her sey tireye doner, ardisik tireler teke iner ("--" kiraci ayracidir), en cok 40 karakter.
+// Kullanilabilir bir ad cikmazsa bos doner.
+func deviceNameFromHostname(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	if i := strings.IndexByte(h, '.'); i > 0 {
+		h = h[:i]
+	}
+	var b strings.Builder
+	dash := true // bastaki tireleri yut
+	for _, r := range h {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if ok {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if len(out) > 40 {
+		out = strings.Trim(out[:40], "-")
+	}
+	if out == "" || out == "localhost" {
+		return ""
+	}
+	return out
 }

@@ -99,6 +99,9 @@ type videoCtl struct {
 	// capture goroutine'ine ait
 	sw     videoSwitch
 	active bool
+	// settle / last: durulma patlamasi ve yeniden kodlatilacak son kare (screen2_video_settle.go).
+	settle settleBurst
+	last   *vidJob
 
 	pref   atomic.Pointer[string]
 	activA atomic.Bool // active'in diger goroutine'ler icin aynasi
@@ -214,9 +217,18 @@ func (v *videoCtl) frame(fr *image.RGBA, ratio float64, now time.Time) vidAction
 	if !v.active {
 		return vidNone
 	}
-	v.put(&vidJob{frame: fr, w: w, h: h, fps: max(v.s.ctl.FPS(), 5), ts: now.Sub(v.startAt)})
+	j := &vidJob{frame: fr, w: w, h: h, fps: max(v.s.ctl.FPS(), 5), ts: now.Sub(v.startAt)}
+	v.put(j)
+	if ratio > 0 {
+		// Ekran degisti: durunca son kareyi netlestirecek patlamayi kur.
+		v.last = j
+		v.settle.arm(now)
+	}
 	return vidSkip
 }
+
+// settlePending, durulma patlamasinin bekleyen tekrari var mi.
+func (v *videoCtl) settlePending() bool { return v.active && v.settle.pending() }
 
 // idle, degisim olmayan (atlanan) bir turu isler: durgun ekranda videodan
 // karoya donusu mumkun kilar. Video'ya GIRIS yalniz frame()'de olur.
@@ -231,6 +243,12 @@ func (v *videoCtl) idle(now time.Time) vidAction {
 		return vidLeave
 	}
 	if v.active {
+		// Durgun ekran: son kareyi araliklari acilan bir patlamayla yeniden kodlat (netlessin).
+		if v.last != nil && v.settle.due(now) {
+			j := *v.last
+			j.ts = now.Sub(v.startAt)
+			v.put(&j)
+		}
 		return vidSkip
 	}
 	return vidNone
@@ -240,6 +258,8 @@ func (v *videoCtl) idle(now time.Time) vidAction {
 func (v *videoCtl) leave() {
 	v.setActive(false)
 	v.sw.video = false
+	v.settle.cancel()
+	v.last = nil
 	v.qmu.Lock()
 	v.pending = nil
 	v.wantStop = true

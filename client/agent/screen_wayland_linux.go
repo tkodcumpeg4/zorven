@@ -4,26 +4,26 @@ package agent
 
 import (
 	"errors"
-	"os"
-	"strings"
 
 	"github.com/tkodcumpeg4/zorven/client/i18n"
 )
 
-// platSessionBlocker, ekran paylasiminin bu oturumda calisamayacagini onceden
-// bildirir. Saf Wayland oturumunda (kullanilabilir X ekrani yok) yakalama ve
-// girdi X11 uzerinden calisir; siyah kare gostermek yerine acik hata doner.
+// platSessionBlocker, ekran paylasiminin bu oturumda calisamayacagini onceden bildirir.
+// Wayland oturumunda yakalama yalniz GNOME (Mutter ekran yayini + gst pipewiresrc) ile calisir; XWayland olsa da
+// X11 yakalama yerel Wayland pencerelerini gormez ve portal ekran goruntusu her karede bildirim uretir. Bu yuzden
+// desteklenmeyen Wayland masaustlerinde siyah kare ya da bildirim yagmuru yerine acik hata doner.
 func platSessionBlocker() error {
-	if waylandOnly(os.Getenv("XDG_SESSION_TYPE"), os.Getenv("WAYLAND_DISPLAY"), os.Getenv("DISPLAY")) {
+	if waylandBlocked(waylandSession(), mutterAvailable) {
 		return errors.New(i18n.T("scr.err.wayland"))
+	}
+	// GNOME kilit ekranindayken oturum acilamaz: siyah kare ya da teknik hata yerine nedenini soyle.
+	if waylandSession() && mutterLocked() {
+		return errMutterLocked
 	}
 	return nil
 }
 
-// waylandOnly: oturum Wayland ve X ekrani (XWayland dahil) yok.
-func waylandOnly(sessionType, waylandDisplay, display string) bool {
-	if display != "" {
-		return false
-	}
-	return strings.EqualFold(sessionType, "wayland") || waylandDisplay != ""
+// waylandBlocked: Wayland oturumu ve Mutter arka ucu yok.
+func waylandBlocked(wayland bool, mutterOK func() bool) bool {
+	return wayland && !mutterOK()
 }

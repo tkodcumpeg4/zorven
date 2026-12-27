@@ -72,6 +72,11 @@ type screen2Session struct {
 	send func(ctx context.Context, b []byte) error
 	// onDisplay, izlenen monitor degisince (ve basta) girdi koordinatlari icin cagrilir.
 	onDisplay func(display int, bounds image.Rectangle)
+	// onSource, yakalanan goruntunun GERCEK piksel boyutu degisince (ve ilk karede) cagrilir; nil olabilir.
+	// Sinirlardan (Bounds) degil yakalanan goruntuden gelir: DPI olceklemesinde ikisi farkli olabilir.
+	onSource   func(display, w, h int)
+	srcW, srcH int // son bildirilen boyut (yalniz captureLoop)
+	srcDisplay int
 	// onStats, saniyelik canli olcum ozetini yollar (FeatureScreen2Stats); nil => kapali.
 	onStats func(protocol.Screen2Stats)
 	met     *s2Metrics
@@ -111,6 +116,10 @@ type screen2Session struct {
 	canvas atomic.Uint64
 	setCh  chan screen2Params // kapasite 1; en son deger kazanir
 
+	// Durulma yenilemesi (screen2_refine.go): katman -> hedef kalitenin altinda gitmis karolar.
+	refMu  sync.Mutex
+	refLow map[int]*lowMask
+
 	seq uint32
 	// istatistik (test/log)
 	statMu sync.Mutex
@@ -120,6 +129,8 @@ type screen2Session struct {
 type screen2Stats struct {
 	Frames, Keyframes int
 	Bytes             int64
+	// Refines, durulma yenilemesi olarak gonderilen kare sayisi.
+	Refines int
 }
 
 func newScreen2Session(id string, streamID uint64, c Capturer, e TileEncoder,
@@ -282,7 +293,7 @@ func (s *screen2Session) notifyDisplay() {
 // runScreen2, screen2 oturumunu surdurur ve bitince oturumu kapatir.
 func (sm *screenManager) runScreen2(ctx context.Context, ss *screenSession, p screen2Params) {
 	defer sm.finish(ss)
-	s := newScreen2Session(ss.id, ss.streamID, newPlatCapturer(), newGoTileEncoder(), sm.cs.sendBinary, p)
+	s := newScreen2Session(ss.id, ss.streamID, newPlatCapturer(), newGoTileEncoder(), sm.cs.sendScreenFrame, p)
 	if sm.cs.screen2Stats {
 		s.onStats = func(st protocol.Screen2Stats) {
 			st.SessionID = ss.id
@@ -301,9 +312,11 @@ func (sm *screenManager) runScreen2(ctx context.Context, ss *screenSession, p sc
 	}
 	s.onDisplay = func(d int, b image.Rectangle) {
 		ss.setBounds(displayRect{x: b.Min.X, y: b.Min.Y, w: b.Dx(), h: b.Dy()})
-		// Baslangicta ve secili monitor degisince: monitor sayisi + secili indeks.
-		sm.sendScreenInfo(ctx, ss.id, d, s.cap.NumDisplays())
+		// Baslangicta ve secili monitor degisince: monitor sayisi + secili indeks (boyut ilk yakalamada gelir).
+		sm.sendScreenInfo(ctx, ss.id, d, s.cap.NumDisplays(), 0, 0)
 	}
+	// Yakalanan goruntunun gercek piksel boyutu (ilk karede ve cozunurluk/monitor degisince).
+	s.onSource = func(d, w, h int) { sm.sendScreenInfo(ctx, ss.id, d, s.cap.NumDisplays(), w, h) }
 	ss.boundsMu.Lock()
 	ss.s2 = s
 	ss.boundsMu.Unlock()

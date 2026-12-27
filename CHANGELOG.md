@@ -5,6 +5,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-27
+
+### Added
+- Create TCP and UDP tunnels directly: the tunnel form and `POST /api/v1/tunnels` accept `proto` (`http`, `tcp`, `udp`) and `exposure` (`port`, `sni`). If no public port is free the tunnel is rolled back and the call returns `port_unavailable`.
+- Give an unnamed tunnel a name from the tunnel list or its settings.
+- Rename a client from the panel (`PATCH /api/v1/clients/{id}`). A client created without a name takes the computer's name on its first connection (migration 0157).
+- Optional separate content domain for tunnel addresses (`--tunnel-domain`, `ZORVEN_TUNNEL_DOMAIN`), so visitor content does not share a domain with the panel. Off by default.
+- Restart into a new server binary without recreating the container: send `SIGUSR2` with the binary mounted at `/app/bin`.
+- Linux screen sharing on GNOME Wayland through Mutter screen casts.
+- Running `zorven` while a client is already running shows a menu (settings, status, start another client) instead of starting a second agent.
+- Visitor pages (warning page, suspended link, report result, error page) follow the browser language: English and Turkish. JSON error responses are unchanged.
+- The request log records which client served a request (`request_logs.client_id`, migration 0160).
+
+### Changed
+- Remote desktop is smoother on slow links: a limit on unsent socket data, screen frames ahead of bulk data, and an early sharp refresh when the picture settles.
+- Clients reconnect faster after a planned server restart.
+- Panel menu grouped by topic, with one page width and heading style across pages.
+- Desktop and CLI client version 0.5.2 (they are released together).
+
+### Fixed
+- Signing in to the desktop app through the browser opened a 404 page when the panel runs on its own host.
+- Tooltips in the tunnel settings window made its content shift sideways.
+- A viewer joining a screen session could lose the monitor list.
+
 ## [0.4.1] - 2026-11-18
 
 ### Added

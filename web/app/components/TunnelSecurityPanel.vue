@@ -1,9 +1,9 @@
 <script setup lang="ts">
-// Tunel "Guvenlik" sekmesi (ZTNA Z3): WAF (off/log/block), ulke (Geo) kurali ve
+// "Guvenlik" sekmesi (ZTNA Z3): WAF (off/log/block), ulke (Geo), bot, hiz siniri, guvenilir IP ve
 // engellenen / gozlenen istekler listesi.
 import type { TunnelSecurity, RequestLog } from '~/types/api'
 
-const props = defineProps<{ tunnelId: string, privileged: boolean, proto: string }>()
+const props = withDefaults(defineProps<{ subjectId: string, privileged: boolean, proto?: string }>(), { proto: 'http' })
 const { t } = useI18n()
 const api = useApi()
 const toast = useToast()
@@ -84,7 +84,7 @@ function apply(s: TunnelSecurity) {
 async function load() {
   loading.value = true
   try {
-    apply(await api.getTunnelSecurity(props.tunnelId))
+    apply(await api.getTunnelSecurity(props.subjectId))
     void loadBlocked()
     void loadStats()
   } catch (e: any) {
@@ -104,7 +104,7 @@ async function save() {
   saving.value = true
   try {
     const countries = form.countries.split(/[\s,]+/).map(x => x.trim().toUpperCase()).filter(Boolean)
-    await api.setTunnelSecurity(props.tunnelId, {
+    const payload = {
       waf: { mode: form.wafMode, body: form.wafBody, disabled_rules: form.disabled },
       geo: { mode: form.geoMode, countries, unknown_is: form.unknownIs },
       bot: {
@@ -123,7 +123,8 @@ async function save() {
         exclude_paths: form.rateExclude,
       },
       trusted: { cidrs: form.trustedCidrs, skip_geo: form.trustedSkipGeo },
-    })
+    }
+    await api.setTunnelSecurity(props.subjectId, payload)
     toast.success(t('tunsec.saved'))
     await load()
   } catch (e: any) {
@@ -149,7 +150,7 @@ async function loadStats() {
   statsLoading.value = true
   try {
     const rows = await api.listRequests({
-      tunnel_id: props.tunnelId,
+      tunnel_id: props.subjectId,
       reason: 'bot:*,rate:*',
       since: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
       limit: STAT_LIMIT,
@@ -169,7 +170,7 @@ async function loadBlocked() {
   blockedLoading.value = true
   try {
     blocked.value = await api.listRequests({
-      tunnel_id: props.tunnelId,
+      tunnel_id: props.subjectId,
       reason: 'waf:*,waf_log:*,geo:*,challenge,bot:*,rate:*',
       limit: 100,
     })
@@ -325,7 +326,6 @@ onMounted(load)
             <span>
               <span class="flex items-center gap-1.5 font-medium text-fg">
                 {{ t('tunbot.mode_' + m) }}
-                <span v-if="m === 'always'" class="rounded bg-accent/10 px-1 py-px text-[10px] text-accent">{{ t('tunbot.pro') }}</span>
               </span>
               <span class="text-fg-muted">{{ t('tunbot.modeHelp_' + m) }}</span>
             </span>
@@ -375,7 +375,6 @@ onMounted(load)
         <div class="flex items-center gap-2">
           <Icon name="lucide:gauge" class="size-4 text-accent" />
           <span class="label-sys">{{ t('tunbot.rateTitle') }}</span>
-          <span class="rounded bg-accent/10 px-1 py-px text-[10px] text-accent">{{ t('tunbot.pro') }}</span>
         </div>
         <p class="text-[11px] text-fg-subtle">{{ t('tunbot.rateIntro') }}</p>
         <label class="flex items-center gap-2 text-xs text-fg" :class="(!planOk && !form.rateEnabled) ? 'opacity-60' : 'cursor-pointer'">

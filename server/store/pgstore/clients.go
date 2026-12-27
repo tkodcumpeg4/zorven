@@ -268,3 +268,40 @@ func (s *Store) RotateClientToken(ctx context.Context, tenantID, id, tokenID, to
 	}
 	return nil
 }
+
+// MarkClientNameAuto istemcinin adini "otomatik verildi" olarak isaretler (ad verilmeden olusturuldu).
+func (s *Store) MarkClientNameAuto(ctx context.Context, clientID string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE clients SET name_auto = true WHERE id = $1`, clientID)
+	return err
+}
+
+// ClaimAutoName otomatik adli istemciye bilgisayarinin adini verir. Yalniz bir kez ve yalniz istemcinin tuneli
+// yokken uygulanir (tunel adresleri istemci adindan uretilir; var olan adresler degismemeli). true: ad degisti.
+func (s *Store) ClaimAutoName(ctx context.Context, clientID, name string) (bool, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE clients SET name = $2, name_auto = false
+		 WHERE id = $1 AND name_auto
+		   AND NOT EXISTS (SELECT 1 FROM tunnels t WHERE t.client_id = clients.id)`, clientID, name)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 0 {
+		// tuneli olan otomatik adli istemci: adi artik sabit say, her baglantida yeniden denenmesin
+		_, _ = s.pool.Exec(ctx, `UPDATE clients SET name_auto = false WHERE id = $1 AND name_auto`, clientID)
+		return false, nil
+	}
+	return true, nil
+}
+
+// RenameClient istemcinin adini degistirir (kullanici istegi); ad artik otomatik sayilmaz.
+func (s *Store) RenameClient(ctx context.Context, tenantID, id, name string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE clients SET name = $3, name_auto = false WHERE id = $1 AND tenant_id = $2`, id, tenantID, name)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return nil
+}

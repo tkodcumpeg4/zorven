@@ -146,6 +146,8 @@ type screen2Hub struct {
 
 	// Monitor bilgisi (ajan screen_info; 0 => bilinmiyor): mu altinda.
 	displays, display int
+	// screenW/H, secili monitorun gercek piksel boyutu (ajan screen_info ile bildirdiyse; yoksa 0).
+	screenW, screenH int
 
 	// agentFPSMax, ajanin fps tavani (screen2_fps60 yoksa 30, varsa 60); yayin
 	// yaratilirken atanir, sonra degismez. Kullanim: agentFPSLimit.
@@ -335,11 +337,9 @@ func (r *screen2Registry) joinCapped(clientID string, agent screen2Agent, o tunn
 		inp := h.inpState
 		cur := h.opts
 		curMsg, shapeMsg := h.curMsg, h.shapeMsg
-		h.mu.Unlock()
-		if release != nil {
-			release() // yayin zaten bir slot tutuyor
-		}
-
+		// Ilk ayar/girdi/caps mesajlari h.mu ALTINDA kuyruga girer (sendMsg bloklamaz): ajanin
+		// screen_info yayini (caps) ayni kilitle seri oldugundan, katilanin ilk caps'i eski
+		// monitor bilgisiyle yeni caps'in ARDINDAN gelip onu ezemez.
 		if !creator && !h.layered {
 			// Katilana yayinin gecerli ayarini ve son girdi durumunu bildir.
 			v.sendMsg(settingsMsg(cur))
@@ -347,7 +347,12 @@ func (r *screen2Registry) joinCapped(clientID string, agent screen2Agent, o tunn
 		if inp != nil {
 			v.sendMsg(inp)
 		}
-		v.sendMsg(h.capsMsg(vcap))
+		v.sendMsg(h.capsMsgLocked(vcap))
+		h.mu.Unlock()
+		if release != nil {
+			release() // yayin zaten bir slot tutuyor
+		}
+
 		v.sendMsg(v.filesMsg())
 		if shapeMsg != nil {
 			v.sendMsg(shapeMsg)
@@ -399,13 +404,22 @@ func settingsMsg(o tunnel.Screen2Options) []byte {
 // gonderdiyse monitor sayisi ve secili monitor; ESKI ajanda alanlar HIC yoktur
 // (panel 1 varsayar). h.mu elde OLMADAN cagrilir.
 func (h *screen2Hub) capsMsg(maxFPS int) []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.capsMsgLocked(maxFPS)
+}
+
+// capsMsgLocked, capsMsg'nin h.mu ELDEYKEN cagrilan hali.
+func (h *screen2Hub) capsMsgLocked(maxFPS int) []byte {
 	m := map[string]any{"type": "caps", "cursor": h.curOK, "clipboard": h.clipOK, "clipboard_image": h.imgOK,
 		"files": h.filesOK, "video": h.vid.ok, "max_fps": maxFPS}
-	h.mu.Lock()
 	if h.displays > 0 {
 		m["displays"], m["display"] = h.displays, h.display
 	}
-	h.mu.Unlock()
+	// Secili monitorun gercek piksel boyutu (yeni ajan bildirir; eski ajanda alanlar yoktur).
+	if h.screenW > 0 && h.screenH > 0 {
+		m["screen_w"], m["screen_h"] = h.screenW, h.screenH
+	}
 	b, _ := json.Marshal(m)
 	return b
 }
@@ -596,17 +610,23 @@ func (h *screen2Hub) relayAux(a tunnel.ScreenAux) {
 		// Monitor bilgisi: kaydet ve guncel caps'i (displays/display) herkese yolla.
 		h.mu.Lock()
 		changed := h.displays != a.Info.Displays || h.display != a.Info.Display
-		h.displays, h.display = a.Info.Displays, a.Info.Display
-		vs := make([]*screen2Viewer, 0, len(h.viewers))
-		for v := range h.viewers {
-			vs = append(vs, v)
+		if h.display != a.Info.Display && a.Info.Width == 0 {
+			// Monitor degisti, yeni boyut henuz bilinmiyor: eski monitorun boyutu gosterilmesin.
+			changed = changed || h.screenW != 0
+			h.screenW, h.screenH = 0, 0
 		}
-		h.mu.Unlock()
+		h.displays, h.display = a.Info.Displays, a.Info.Display
+		if a.Info.Width > 0 && (h.screenW != a.Info.Width || h.screenH != a.Info.Height) {
+			h.screenW, h.screenH = a.Info.Width, a.Info.Height
+			changed = true
+		}
+		// Yayin h.mu altinda: katilan izleyicinin ilk caps'iyle sirasi tutarli kalir.
 		if changed {
-			for _, v := range vs {
-				v.sendMsg(h.capsMsg(v.fpsLimit()))
+			for v := range h.viewers {
+				v.sendMsg(h.capsMsgLocked(v.fpsLimit()))
 			}
 		}
+		h.mu.Unlock()
 	case a.ClipImage != nil:
 		// Gorsel YALNIZ kontrolcu izleyicilere gider (metinle ayni kural). Mesaj
 		// bir kez kurulur, izleyiciler ayni dilimi paylasir (kapasite 1, en yeni kazanir).

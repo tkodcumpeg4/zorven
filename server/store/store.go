@@ -590,6 +590,12 @@ type Hostname struct {
 	Verified    bool      `json:"verified"`
 	VerifyToken string    `json:"verify_token,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
+	// PrimaryFQDN / AlsoFQDN: yalniz API gosterimi icin doldurulur (depoda SAKLANMAZ). Kiraci icerik alani
+	// (ZORVEN_TUNNEL_DOMAIN) aciksa PrimaryFQDN kullaniciya gosterilecek birincil adres, AlsoFQDN ayni rotanin
+	// platform alanindaki (saklanan) adresidir; kapaliyken ikisi de bos (eski yanit bicimi). "fqdn" her zaman
+	// saklanan adidir ve kararlidir.
+	PrimaryFQDN string `json:"primary_fqdn,omitempty"`
+	AlsoFQDN    string `json:"also_fqdn,omitempty"`
 }
 
 // Hostname tipleri.
@@ -614,12 +620,15 @@ var EphemeralRetain = 24 * time.Hour
 // hostnames + tunnels birlesimidir ve TEK sorguda gelir; sicak yol ikinci bir
 // gidis-donus yapmasin diye.
 type HostRoute struct {
-	FQDN     string
-	TenantID string
-	TunnelID string
-	ClientID string
-	Target   string
-	Enabled  bool
+	FQDN string
+	// HostCreatedAt: adin (hostnames satirinin) olusturulma ani. Platform alanindaki kiraci adlarini emekliye
+	// ayirma politikasi (tenanthost.LegacyAction) bununla "eski ad muaf" kararini verir. Sifir = bilinmiyor.
+	HostCreatedAt time.Time
+	TenantID      string
+	TunnelID      string
+	ClientID      string
+	Target        string
+	Enabled       bool
 
 	// Proto / Exposure (FAZ 3 / D2). SNI-modu ham tunellerini demux ederken
 	// ingress bunlara bakar. http tunellerinde Proto=http, Exposure=auto.
@@ -911,6 +920,13 @@ type HostnameWithTenant struct {
 	Hostname
 	TenantSlug string `json:"tenant_slug"`
 	Target     string `json:"target,omitempty"`
+	// Tunelin turu ve genel adresi (AdminListAllHostnamesPage doldurur). Adi olmayan tuneller de
+	// listelenir: o satirlarda FQDN bos, ID tunel kimligi, Type "tunnel" olur.
+	Proto      string `json:"proto,omitempty"`
+	Exposure   string `json:"exposure,omitempty"`
+	PublicIP   string `json:"-"`
+	PublicPort int    `json:"public_port,omitempty"`
+	PublicHost string `json:"public_host,omitempty"`
 }
 
 // AdminGlobalStats, platform genelindeki kaynak ve saglik istatistikleri.
@@ -936,7 +952,7 @@ type Store interface {
 	ListTeamMembersPage(ctx context.Context, tenantID string, pg Page) ([]TeamMember, int, error)
 	AdminListTenantsWithCountsPage(ctx context.Context, pg Page) ([]TenantWithCounts, int, error)
 	AdminListAllClientsPage(ctx context.Context, pg Page) ([]ClientWithTenant, int, error)
-	AdminListAllHostnamesPage(ctx context.Context, pg Page) ([]HostnameWithTenant, int, error)
+	AdminListAllHostnamesPage(ctx context.Context, proto string, pg Page) ([]HostnameWithTenant, int, error)
 	ListAbuseReportsPage(ctx context.Context, pg Page) ([]AbuseReport, int, error)
 	ListMailMessagesPage(ctx context.Context, tenantID, folder string, pg Page) ([]MailMessage, int, error)
 	ListDoorGrantsPage(ctx context.Context, tenantID, tunnelID string, activeOnly bool, pg Page) ([]DoorGrant, int, error)
@@ -1433,3 +1449,11 @@ type FlushError struct {
 
 func (e *FlushError) Error() string { return e.Err.Error() }
 func (e *FlushError) Unwrap() error { return e.Err }
+
+// ClientNamingStore istemci adlandirmasinin istege bagli islemleri (pgstore saglar). Ad verilmeden olusturulan
+// istemci rastgele bir adla baslar, ilk baglantida bilgisayarin adini alir; kullanici sonradan degistirebilir.
+type ClientNamingStore interface {
+	MarkClientNameAuto(ctx context.Context, clientID string) error
+	ClaimAutoName(ctx context.Context, clientID, name string) (bool, error)
+	RenameClient(ctx context.Context, tenantID, id, name string) error
+}

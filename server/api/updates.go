@@ -81,6 +81,12 @@ func (s *Server) siteBaseURL() string {
 	return "https://" + s.platformDomainOr("zorven.app")
 }
 
+// panelBaseURL, panel sayfalarina giden baglantilarin tabani. Kok alan adi pazarlama
+// sitesini sunar; panel yollari orada 404 verir.
+func (s *Server) panelBaseURL() string {
+	return "https://panel." + s.platformDomainOr("zorven.app")
+}
+
 // ---- public ----
 
 type publicUpdate struct {

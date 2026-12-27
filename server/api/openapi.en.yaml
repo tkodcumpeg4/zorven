@@ -21,7 +21,7 @@ info:
     2. **OAuth 2.1 access token** (`at+jwt`): for MCP clients (Claude, ChatGPT, ...);
        see "OAuth 2.1 and MCP" below.
 
-    API access is available on **Pro and above** plans.
+    API access is available on **all plans**.
 
     ## Scopes
     API tokens carry scopes (`resource:action`):
@@ -374,6 +374,8 @@ paths:
                 hostname_id: { type: string, description: "Optionally bind to an existing hostname" }
                 no_domain: { type: boolean, default: false, description: "If true, no hostname is assigned automatically: the tunnel has no address of its own and is meant only as a path-route target. Has no effect when `hostname_id` is given." }
                 ttl_sec: { type: integer, example: 3600, description: "Makes the tunnel temporary: it is removed in the background once this many seconds have passed (60-86400, otherwise `422 invalid_ttl`). 0, a negative value or omitted = permanent. The response carries `ephemeral: true` and `expires_at`." }
+                proto: { type: string, enum: [http, tcp, udp], default: http, description: "Tunnel type: `http` (default), `tcp` or `udp`. For tcp/udp, `target` is `host:port`." }
+                exposure: { type: string, enum: [port, sni], description: "Public address for tcp/udp: `port` (default, a reserved public port) or `sni` (by domain name; tcp only, cannot be combined with `no_domain`). `503 port_unavailable` if no port is free." }
       responses:
         "201":
           description: Created
@@ -1792,7 +1794,7 @@ paths:
     post:
       tags: [Policies]
       summary: "Create a policy"
-      description: "Pro+ plan (`policy_engine`). `{{secret:name}}` references in `config` must exist (`422 unknown_secret`). Scope / access: dashboard session or OAuth `full` scope (closed to API tokens). Requires the owner/admin role."
+      description: "Available on all plans. `{{secret:name}}` references in `config` must exist (`422 unknown_secret`). Scope / access: dashboard session or OAuth `full` scope (closed to API tokens). Requires the owner/admin role."
       requestBody:
         required: true
         content:
@@ -2481,7 +2483,7 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKey"
       tags: [Tokens]
       summary: "Create an API token"
-      description: "The token plaintext is returned once, in this response only. Requires a Pro+ plan. Scope / access: dashboard session only. Also closed to the OAuth `full` scope (`403 full_scope_excluded`)."
+      description: "The token plaintext is returned once, in this response only. Available on all plans. Scope / access: dashboard session only. Also closed to the OAuth `full` scope (`403 full_scope_excluded`)."
       requestBody:
         required: true
         content:
@@ -2549,7 +2551,7 @@ paths:
     post:
       tags: [Tokens]
       summary: "Create an API token (alias)"
-      description: "The token plaintext is returned once, in this response only. Requires a Pro+ plan. Scope / access: dashboard session only. Also closed to the OAuth `full` scope (`403 full_scope_excluded`)."
+      description: "The token plaintext is returned once, in this response only. Available on all plans. Scope / access: dashboard session only. Also closed to the OAuth `full` scope (`403 full_scope_excluded`)."
       requestBody:
         required: true
         content:
@@ -3104,6 +3106,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /admin/tunnel-domain/report:
+    get:
+      tags: ["Platform admin"]
+      summary: "Tenant content domain name collision report"
+      description: "Scope / access: real platform admins only; otherwise `403 forbidden`. Uses the configured content domain when `domain` (e.g. zorven.dev) is omitted. Lists global tunnel name collisions and names with reserved labels."
+      parameters:
+        - { name: domain, in: query, required: false, schema: { type: string, example: "zorven.dev" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /admin/hostnames:
     get:
       tags: ["Platform admin"]
@@ -3112,6 +3131,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - { name: proto, in: query, required: false, schema: { type: string, enum: [http, tcp, udp] }, description: "Filter by tunnel type: `http`, `tcp`, `udp`. Tunnels without a name are listed too (empty `fqdn`, `type: tunnel`)." }
       responses:
         "200":
           description: OK
@@ -3517,6 +3537,8 @@ components:
         verified: { type: boolean }
         suspended_reason: { type: string, enum: [plan_limit], description: "When set, the name is suspended by a plan limit (access closed, not deleted)" }
         suspended_at: { type: string, format: date-time }
+        primary_fqdn: { type: string, description: "Primary address to show users when the tenant content domain (ZORVEN_TUNNEL_DOMAIN) is on; `fqdn` is the stored, stable name (absent when off)" }
+        also_fqdn: { type: string, description: "The same route on the platform domain (the stored name); present only when `primary_fqdn` is set" }
         created_at: { type: string, format: date-time }
 
     IPRule:
@@ -3569,9 +3591,10 @@ components:
         duration_sec: { type: integer }
         durations: { type: array, items: { type: integer } }
         available: { type: boolean }
-        host: { type: string, example: "door--ssh--acme.zorven.app" }
-        url: { type: string, example: "https://door--ssh--acme.zorven.app/" }
+        host: { type: string, example: "door--ssh--acme.zorven.dev" }
+        url: { type: string, example: "https://door--ssh--acme.zorven.dev/" }
         connect_address: { type: string, example: "zorven.app:10005" }
+        also_host: { type: string, description: "The same door on the platform domain (when ZORVEN_TUNNEL_DOMAIN is on)" }
         proto: { type: string }
         exposure: { type: string }
         access_mode: { type: string }
@@ -3758,7 +3781,7 @@ components:
         updated_at: { type: string, format: date-time }
         bot:
           type: object
-          description: "Bot protection (proof-of-work check). mode=always and rate limiting require Pro+; on lower plans always -> suspicious and rate is not enforced (settings are kept)."
+          description: "Bot protection (proof-of-work check). Available on all plans."
           properties:
             mode: { type: string, enum: [off, suspicious, always] }
             difficulty: { type: integer, minimum: 12, maximum: 22, default: 18, description: "PoW bit count (12-22, default 18)" }
@@ -3768,7 +3791,7 @@ components:
             block_empty_ua: { type: boolean, default: false, description: "Block requests with an empty User-Agent (default false)" }
         rate:
           type: object
-          description: "Rate limit (per tunnel+IP, per window). Pro+."
+          description: "Rate limit (per tunnel+IP, per window)."
           properties:
             enabled: { type: boolean }
             requests: { type: integer, minimum: 1, maximum: 1000000, default: 120, description: "Requests per window (1-1000000, default 120)" }

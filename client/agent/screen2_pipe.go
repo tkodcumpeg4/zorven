@@ -34,6 +34,9 @@ type s2LayerJob struct {
 	tx, ty  int
 	key     bool
 	quality int // katman spec kalitesi (0 => denetleyici kalitesi)
+	// refine: durulma yenilemesi (screen2_refine.go): uyarlama indirimi olmadan,
+	// hedef kaliteyle kodlanir. Gercek bir degisiklikle birlesirse false olur.
+	refine bool
 }
 
 type s2Job struct{ layers []s2LayerJob }
@@ -44,6 +47,8 @@ type s2Slot struct {
 	job     *s2Job
 	wake    chan struct{}
 	dropped int // birlestirilen (atilan) is sayisi
+	// busy: take ile alinan is hala isleniyor (done ile biter).
+	busy bool
 }
 
 func newS2Slot() *s2Slot { return &s2Slot{wake: make(chan struct{}, 1)} }
@@ -75,6 +80,9 @@ func (q *s2Slot) take(ctx context.Context) (*s2Job, bool) {
 		q.mu.Lock()
 		j := q.job
 		q.job = nil
+		if j != nil {
+			q.busy = true
+		}
 		q.mu.Unlock()
 		if j != nil {
 			return j, true
@@ -85,6 +93,20 @@ func (q *s2Slot) take(ctx context.Context) (*s2Job, bool) {
 		case <-q.wake:
 		}
 	}
+}
+
+// done, take ile alinan isin bittigini bildirir.
+func (q *s2Slot) done() {
+	q.mu.Lock()
+	q.busy = false
+	q.mu.Unlock()
+}
+
+// idle, bekleyen ve islenen is yoksa true (gonderici bosta).
+func (q *s2Slot) idle() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.job == nil && !q.busy
 }
 
 // mergeJobs, gonderilmemis eski isi (old) yeni isin (nw) icine katar: ayni
@@ -101,6 +123,7 @@ func mergeJobs(old, nw *s2Job) {
 			}
 			found = true
 			n.key = n.key || o.key
+			n.refine = n.refine && o.refine
 			if !n.key && len(n.dirty) == len(o.dirty) {
 				for k, d := range o.dirty {
 					if d {
@@ -170,6 +193,8 @@ func (s *screen2Session) captureLoop(ctx context.Context, slot *s2Slot) error {
 		bw        boundsWatch
 		idle      idlePacer
 		degDetail string // viewer'a son bildirilen kisitlama kodu ("" => yok)
+		// lastChange, ekranin son degistigi an (durulma yenilemesi icin).
+		lastChange = time.Now()
 	)
 	if s.vid != nil {
 		go s.vid.encodeLoop(ctx) // H.264 modu (screen2_video.go)
@@ -300,9 +325,20 @@ func (s *screen2Session) captureLoop(ctx context.Context, slot *s2Slot) error {
 				}
 				needKey = true
 			}
+			if (!needKey || s.lastSrc == nil) && s.settle(layers, start, lastChange, slot) {
+				// Duruldu: yenileme adimi atildi; normal tempoyla surdur.
+				idle.Active()
+				next = start.Add(s.pace(layers, time.Now()))
+				continue
+			}
 			if !needKey || s.lastSrc == nil {
 				s.met.addIdle()
-				idle.Idle()
+				// Video durulma patlamasi surerken bosta yavaslama: tekrar kareleri zamaninda gitsin.
+				if s.vid != nil && s.vid.settlePending() {
+					idle.Active()
+				} else {
+					idle.Idle()
+				}
 				next = start.Add(idle.Interval(s.pace(layers, time.Now())))
 				if now := time.Now(); next.Before(now) {
 					next = now
@@ -312,6 +348,10 @@ func (s *screen2Session) captureLoop(ctx context.Context, slot *s2Slot) error {
 			img = s.lastSrc // anahtar kare: son goruntuyle (ipucu bos => fark yok)
 		}
 		s.lastSrc = img
+		if w, h := img.Rect.Dx(), img.Rect.Dy(); s.onSource != nil && (w != s.srcW || h != s.srcH || s.display != s.srcDisplay) {
+			s.srcW, s.srcH, s.srcDisplay = w, h, s.display
+			s.onSource(s.display, w, h)
+		}
 		if hint.ok && len(hint.rects) == 0 {
 			// anahtar kare turu: degisim yok
 		} else {
@@ -342,6 +382,11 @@ func (s *screen2Session) captureLoop(ctx context.Context, slot *s2Slot) error {
 			width := st.width
 			if !s.layered {
 				width = s.maxWidth
+			}
+			// Dinamik cozunurluk (tikaniklik): video modunda uygulanmaz (kodlayici
+			// bit hizini kendi ayarlar; boyut degisimi kodlayiciyi yeniden kurdurur).
+			if pct := s.ctl.ScalePct(); pct < 100 && (s.vid == nil || !s.vid.active) {
+				width = scaledWidth(width, img.Rect.Dx(), pct)
 			}
 			lh := st.acc.Take() // bu katmanin son isleminden beri BIRIKMIS ipucu
 			t1 := time.Now()
@@ -401,6 +446,11 @@ func (s *screen2Session) captureLoop(ctx context.Context, slot *s2Slot) error {
 				st.needKey = false
 			}
 			slot.put(job)
+			lastChange = start
+		} else if s.vid != nil && s.vid.active {
+			lastChange = start // video akiyor: karo yenilemesi yok
+		} else {
+			s.settle(layers, start, lastChange, slot)
 		}
 
 		next = start.Add(s.pace(layers, time.Now()))
@@ -453,7 +503,7 @@ func (s *screen2Session) sendLoop(ctx context.Context, slot *s2Slot) error {
 			return nil
 		}
 		var wrote time.Duration
-		sent := false
+		sent, observe := false, false
 		for _, lj := range job.layers {
 			frame := lj.frame
 			w, h := frame.Rect.Dx(), frame.Rect.Dy()
@@ -486,6 +536,12 @@ func (s *screen2Session) sendLoop(ctx context.Context, slot *s2Slot) error {
 				}
 			}
 			q := s.ctl.LayerQuality(lj.layer, sq, time.Now())
+			target := s.ctl.TargetQuality(sq)
+			if lj.refine {
+				q = target // durulma yenilemesi: uyarlama indirimi yok
+			} else {
+				observe = true
+			}
 			te := time.Now()
 			wire, err := encodeRectsParallel(s.enc, frame, rects, q, workers)
 			s.met.observe(stEncode, time.Since(te))
@@ -519,17 +575,24 @@ func (s *screen2Session) sendLoop(ctx context.Context, slot *s2Slot) error {
 			s.met.observe(stWrite, time.Since(wstart))
 			s.met.addSent(n)
 			sent = true
+			s.markSent(lj, wire, q, target)
 			s.statMu.Lock()
 			s.stats.Frames++
 			if lj.key {
 				s.stats.Keyframes++
 			}
+			if lj.refine {
+				s.stats.Refines++
+			}
 			s.stats.Bytes += n
 			s.statMu.Unlock()
 		}
-		if sent {
+		// Yenileme karelerinin yazma suresi uyarlamaya girmez: buyuk ve seyrektirler,
+		// "hat yavas" bilgisini zaten biliyoruz; rahat sayilip hizi da yukseltmesinler.
+		if sent && observe {
 			s.ctl.Observe(wrote)
 		}
+		slot.done()
 	}
 }
 

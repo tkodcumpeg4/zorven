@@ -134,12 +134,36 @@ func buildRoot() *cobra.Command {
 
 		// Bu cihazda zaten bir ajan/servis calisiyorsa ikinci baglanti sunucuda
 		// 409 ile reddedilir: ham hata yerine ne yapilacagini acikla.
-		if ep, _, _ := findAgent(); ep != nil {
+		// Kontrol kanali var ama erisim reddedildiyse (servis root/SYSTEM, komut siradan kullanici) de bir
+		// istemci calisiyordur: eskiden bu durum gorulmuyor ve ikinci ajan sessizce basliyordu.
+		ep, _, ferr := findAgent()
+		if !allowSecondClient() && (ep != nil || (errors.Is(ferr, localctl.ErrAccessDenied) && otherUserAgentRunning())) {
 			kind := i18n.T("ctl.kind.fg")
-			if ep.Service {
+			if ep == nil || ep.Service {
 				kind = i18n.T("ctl.kind.svc")
 			}
-			return errors.New(i18n.T("v3.err.agent_running", kind))
+			if !isTTY() {
+				return errors.New(i18n.T("v3.err.agent_running", kind))
+			}
+			shown := ""
+			if looksLikeTarget(target) {
+				shown = target
+			}
+			switch askRunningClient(os.Stdin, os.Stdout, kind, ep != nil, shown) {
+			case choiceSettings:
+				if ep == nil {
+					fmt.Println(i18n.T("run.menu.sudo"))
+					return nil
+				}
+				return runSettingsUI(cmd.Context(), version)
+			case choiceStatus:
+				printStatus(collectStatus())
+				return nil
+			case choiceNew:
+				// kullanici bilerek istedi: asagida normal baslatma surer
+			default:
+				return nil
+			}
 		}
 
 		// 2. Token Cozumleme: Bayrak > --token-file > Ortam Degiskeni > Config > Etkilesimli Sorma

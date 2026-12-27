@@ -131,3 +131,24 @@ test('isExpiringSoon ve tunnelUrl', () => {
   assert.equal(isExpiringSoon(5 * 60 * 1000 + 1), false)
   assert.equal(tunnelUrl('tmp-ab12--acme.zorven.app'), 'https://tmp-ab12--acme.zorven.app')
 })
+
+// ZORVEN_TUNNEL_DOMAIN: panel adresi sunucudan alir, istemcide uretmez.
+import { addressPreview as _addressPreview, alsoFqdn as _alsoFqdn, primaryFqdn as _primaryFqdn } from '../app/lib/ephemeral.ts'
+
+test('primaryFqdn: sunucu birincil adresi varsa onu, yoksa saklanan adi kullanir', () => {
+  assert.equal(_primaryFqdn({ fqdn: 'api--acme.zorven.app' }), 'api--acme.zorven.app')
+  assert.equal(_primaryFqdn({ fqdn: 'api--acme.zorven.app', primary_fqdn: 'api--acme.zorven.dev' }), 'api--acme.zorven.dev')
+})
+
+test('alsoFqdn: yalniz birincil verildiyse ve farkliysa ikincil adres', () => {
+  assert.equal(_alsoFqdn({ fqdn: 'a.zorven.app' }), '')
+  assert.equal(_alsoFqdn({ fqdn: 'a.zorven.app', primary_fqdn: 'a.zorven.dev', also_fqdn: 'a.zorven.app' }), 'a.zorven.app')
+  assert.equal(_alsoFqdn({ fqdn: 'a.zorven.app', primary_fqdn: 'a.zorven.app', also_fqdn: 'a.zorven.app' }), '')
+})
+
+test('addressPreview: icerik alani varsa onu, yoksa platform alanini onizler', () => {
+  assert.equal(_addressPreview('Api', 'acme', '', 'zorven.app'), 'api--acme.zorven.app')
+  assert.equal(_addressPreview('api', 'acme', 'zorven.dev', 'zorven.app'), 'api--acme.zorven.dev')
+  assert.equal(_addressPreview('', 'acme', 'zorven.dev', 'zorven.app'), '')
+  assert.equal(_addressPreview('api', '', 'zorven.dev', 'zorven.app'), '')
+})

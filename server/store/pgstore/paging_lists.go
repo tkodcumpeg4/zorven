@@ -285,20 +285,31 @@ func (s *Store) AdminListAllClientsPage(ctx context.Context, pg store.Page) ([]s
 	return out, total, rows.Err()
 }
 
-func (s *Store) AdminListAllHostnamesPage(ctx context.Context, pg store.Page) ([]store.HostnameWithTenant, int, error) {
-	total, err := s.countRows(ctx, `FROM hostnames h JOIN tenants t ON t.id = h.tenant_id`)
+// AdminListAllHostnamesPage, platform genelindeki adresler: butun adlar + adi OLMAYAN tuneller
+// (genel portla yayinlanan ham TCP/UDP). Eskiden yalniz hostnames okunuyordu; adsiz tuneller
+// platform panelinde hic gorunmuyordu. proto bos degilse tur suzulur (tunelsiz ad http sayilir).
+func (s *Store) AdminListAllHostnamesPage(ctx context.Context, proto string, pg store.Page) ([]store.HostnameWithTenant, int, error) {
+	const from = `FROM (
+		SELECT h.id, h.tenant_id, COALESCE(h.tunnel_id, '') AS tunnel_id, h.fqdn, h.type, h.verified,
+		       COALESCE(h.verify_token, '') AS verify_token, h.created_at, COALESCE(tu.target, '') AS target,
+		       COALESCE(tu.proto, 'http') AS proto, COALESCE(tu.exposure, '') AS exposure,
+		       COALESCE(tu.public_ip, '') AS public_ip, COALESCE(tu.public_port, 0) AS public_port
+		FROM hostnames h LEFT JOIN tunnels tu ON tu.id = h.tunnel_id
+		UNION ALL
+		SELECT tu.id, tu.tenant_id, tu.id, '', 'tunnel', true, '', tu.created_at, tu.target,
+		       tu.proto, tu.exposure, tu.public_ip, COALESCE(tu.public_port, 0)
+		FROM tunnels tu WHERE NOT EXISTS (SELECT 1 FROM hostnames h WHERE h.tunnel_id = tu.id)
+	) x JOIN tenants t ON t.id = x.tenant_id WHERE ($1 = '' OR x.proto = $1)`
+	total, err := s.countRows(ctx, from, proto)
 	if err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT h.id, h.tenant_id, COALESCE(h.tunnel_id, ''), h.fqdn, h.type, h.verified, COALESCE(h.verify_token, ''), h.created_at,
-		       t.slug, COALESCE(tu.target, '')
-		FROM hostnames h
-		JOIN tenants t ON t.id = h.tenant_id
-		LEFT JOIN tunnels tu ON tu.id = h.tunnel_id
-		ORDER BY h.created_at DESC, h.id DESC`+limitClause(pg))
+		SELECT x.id, x.tenant_id, x.tunnel_id, x.fqdn, x.type, x.verified, x.verify_token, x.created_at,
+		       t.slug, x.target, x.proto, x.exposure, x.public_ip, x.public_port
+		`+from+` ORDER BY x.created_at DESC, x.id DESC`+limitClause(pg), proto)
 	if err != nil {
-		return nil, 0, fmt.Errorf("tum domainler listelenemedi: %w", err)
+		return nil, 0, fmt.Errorf("tum adresler listelenemedi: %w", err)
 	}
 	defer rows.Close()
 	out := []store.HostnameWithTenant{}
@@ -306,7 +317,7 @@ func (s *Store) AdminListAllHostnamesPage(ctx context.Context, pg store.Page) ([
 		var item store.HostnameWithTenant
 		if err := rows.Scan(
 			&item.ID, &item.TenantID, &item.TunnelID, &item.FQDN, &item.Type, &item.Verified, &item.VerifyToken, &item.CreatedAt,
-			&item.TenantSlug, &item.Target,
+			&item.TenantSlug, &item.Target, &item.Proto, &item.Exposure, &item.PublicIP, &item.PublicPort,
 		); err != nil {
 			return nil, 0, err
 		}

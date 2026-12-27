@@ -15,7 +15,8 @@ import (
 )
 
 // Linux X11 uzaktan girdi: saf Go (xgb + XTEST FakeInput), cgo YOK.
-// Wayland'de uygulama girdisi enjekte edilemez; orada "unsupported" doner.
+// Wayland'de XTEST yalniz XWayland pencerelerine ulasir: GNOME'da girdi Mutter oturumundan verilir
+// (screen_input_mutter_linux.go), diger Wayland masaustlerinde "unsupported" doner.
 
 // displayRect, yakalanan monitorun kok pencere icindeki mutlak dikdortgeni.
 type displayRect struct{ x, y, w, h int }
@@ -47,6 +48,12 @@ type xInput struct {
 var xin xInput
 
 func applyInput(msg protocol.ScreenInput, rect displayRect) inputResult {
+	if waylandSession() {
+		if mutterAvailable() {
+			return mutterApplyInput(msg, rect)
+		}
+		return inputResult{State: protocol.InputStateUnsupported, Detail: "Wayland: uzaktan girdi yalniz GNOME'da desteklenir"}
+	}
 	xin.mu.Lock()
 	defer xin.mu.Unlock()
 	return xin.apply(msg, rect)

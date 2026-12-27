@@ -52,8 +52,13 @@ func TestDashboardRobotsAndNoindex(t *testing.T) {
 	h := dashboardHandler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/robots.txt", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Disallow: /") || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
-		t.Fatalf("panel robots.txt tum taramayi kapatmali: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("panel robots.txt: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	// Sayfalar taranabilir olmali (noindex basligi gorulsun); yalniz API kapali.
+	if !strings.Contains(body, "Disallow: /api/\n") || strings.Contains(body, "Disallow: /\n") {
+		t.Fatalf("panel robots.txt yalniz /api/ yolunu kapatmali: %q", body)
 	}
 	for _, p := range []string{"/", "/tunnels"} {
 		rec := httptest.NewRecorder()

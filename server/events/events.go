@@ -41,6 +41,7 @@ type Broker struct {
 	subs map[chan Event]struct{}
 
 	dropped uint64 // yavas abone yuzunden dusurulen olay sayisi
+	closed  bool   // Shutdown cagrildi: yeni aboneler kapali kanal alir
 }
 
 func New() *Broker {
@@ -79,6 +80,11 @@ func (b *Broker) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, bufferPerSubscriber)
 
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		close(ch)
+		return ch, func() {}
+	}
 	b.subs[ch] = struct{}{}
 	b.mu.Unlock()
 
@@ -86,10 +92,26 @@ func (b *Broker) Subscribe() (<-chan Event, func()) {
 	return ch, func() {
 		once.Do(func() {
 			b.mu.Lock()
-			delete(b.subs, ch)
+			// Shutdown kanali zaten kapatmis olabilir: yalniz hala kayitliysa kapat (cift kapatma panigi olmasin).
+			if _, ok := b.subs[ch]; ok {
+				delete(b.subs, ch)
+				close(ch)
+			}
 			b.mu.Unlock()
-			close(ch)
 		})
+	}
+}
+
+// Shutdown, tum abone kanallarini kapatir ve yeni abonelikleri kapali kanalla yanitlar. Sunucu kapanirken cagrilir:
+// SSE akislari (acik panel sekmeleri) hemen sonlanir. Aksi halde http.Server.Shutdown acik her akis icin kapanis
+// suresinin tamamini (10 sn) bekliyordu. Tekrar cagirmak zararsizdir.
+func (b *Broker) Shutdown() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for ch := range b.subs {
+		delete(b.subs, ch)
+		close(ch)
 	}
 }
 

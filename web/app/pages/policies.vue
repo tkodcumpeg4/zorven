@@ -213,14 +213,14 @@ async function doUnbind(p: Policy, tunnelId: string) {
 function tunnelName(id: string): string {
   const tn = tunnels.value.find(x => x.id === id)
   if (!tn) return id
-  return tn.hostnames?.[0]?.fqdn || tn.target || id
+  return tn.hostnames?.[0]?.primary_fqdn || tn.hostnames?.[0]?.fqdn || tn.target || id
 }
 
 onMounted(load)
 </script>
 
 <template>
-  <div class="mx-auto max-w-5xl px-4 py-6 sm:px-5">
+  <div class="zv-page">
     <div class="mb-6 flex items-start justify-between gap-4">
       <div>
         <h1 class="flex items-center gap-2 text-xl font-semibold text-fg">

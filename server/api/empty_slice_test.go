@@ -67,7 +67,7 @@ func (m *nilListStore) AdminListAllClientsPage(ctx context.Context, pg store.Pag
 	return nil, 0, nil
 }
 
-func (m *nilListStore) AdminListAllHostnamesPage(ctx context.Context, pg store.Page) ([]store.HostnameWithTenant, int, error) {
+func (m *nilListStore) AdminListAllHostnamesPage(ctx context.Context, proto string, pg store.Page) ([]store.HostnameWithTenant, int, error) {
 	return nil, 0, nil
 }
 

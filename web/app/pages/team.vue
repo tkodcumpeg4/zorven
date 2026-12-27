@@ -258,7 +258,7 @@ function getInitials(name: string, email: string) {
     <!-- Sayfa Basligi -->
     <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div>
-        <h1 class="text-xl font-bold text-fg sm:text-2xl flex items-center gap-2.5">
+        <h1 class="flex items-center gap-2.5 text-xl font-semibold tracking-tight text-fg">
           <Icon name="lucide:users" class="size-6 text-accent" />
           {{ t('team.title') }}
         </h1>
@@ -356,9 +356,9 @@ function getInitials(name: string, email: string) {
                   <div class="grid size-9 shrink-0 place-items-center rounded-full bg-accent/15 border border-accent/40 font-mono text-xs font-bold text-accent">
                     {{ getInitials(member.name, member.email) }}
                   </div>
-                  <div>
+                  <div class="min-w-0">
                     <div class="font-semibold text-fg flex items-center gap-1.5">
-                      <span>{{ member.name || member.email }}</span>
+                      <span class="truncate">{{ member.name || member.email }}</span>
                       <span v-if="member.status === 'pending'" class="inline-flex items-center gap-0.5 rounded bg-warn/15 border border-warn/30 px-1.5 py-0.2 text-[10px] font-mono font-bold text-warn">
                         <Icon name="lucide:clock" class="size-2.5" />
                         {{ t('team.pendingBadge') }}
@@ -367,7 +367,7 @@ function getInitials(name: string, email: string) {
                         {{ t('team.you') }}
                       </span>
                     </div>
-                    <div class="text-[11px] text-fg-muted font-mono font-medium">{{ member.email }}</div>
+                    <div class="truncate text-[11px] text-fg-muted font-mono font-medium" :title="member.email">{{ member.email }}</div>
                   </div>
                 </div>
               </td>

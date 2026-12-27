@@ -63,12 +63,17 @@ func (s *Server) authConfig(w http.ResponseWriter, _ *http.Request) {
 	// bu yuzden butonlarin gorunurlugunu Better Auth'un kullandigi env
 	// degiskenleriyle belirliyoruz (GITHUB_CLIENT_ID / GOOGLE_CLIENT_ID). Eski
 	// Go-tarafi GitHub yolu (s.GitHub) hala fallback olarak destekleniyor.
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"github_enabled": s.GitHub.Enabled() || os.Getenv("GITHUB_CLIENT_ID") != "",
 		"google_enabled": os.Getenv("GOOGLE_CLIENT_ID") != "",
 		// Panel rezerve-port baglanti adresini (host:port) bununla kurar.
 		"platform_domain": s.PlatformDomain,
-	})
+	}
+	// Kiraci icerik alani (ZORVEN_TUNNEL_DOMAIN) aciksa yeni tunel adinin onizlemesi bu soneki kullanir.
+	if s.TenantHosts.Enabled() {
+		out["tunnel_domain"] = s.TenantHosts.Content()
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // redirectURI, GitHub'a verilecek callback adresini kurar. BaseURL verilmisse

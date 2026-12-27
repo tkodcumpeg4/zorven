@@ -87,6 +87,11 @@ func TestAssemblerRejects(t *testing.T) {
 }
 
 func TestScreenInfoValid(t *testing.T) {
+	// Boyut ya hic yoktur ya da ikisi de gecerlidir.
+	if !(ScreenInfo{Displays: 1, Width: 2560, Height: 1440}).Valid() || (ScreenInfo{Displays: 1, Width: 2560}).Valid() ||
+		(ScreenInfo{Displays: 1, Width: -1, Height: 10}).Valid() || (ScreenInfo{Displays: 1, Width: ScreenInfoMaxDim + 1, Height: 10}).Valid() {
+		t.Fatal("ScreenInfo boyut dogrulamasi")
+	}
 	if !(ScreenInfo{Displays: 2, Display: 1}).Valid() || (ScreenInfo{Displays: 2, Display: 2}).Valid() || (ScreenInfo{}).Valid() {
 		t.Fatal("ScreenInfo.Valid hatali")
 	}

@@ -228,7 +228,10 @@
     "openTerminal": "Uzak Terminal Aç",
     "watchScreen": "Ekranı İzle / Yönet",
     "usageTitle": "Kullanım",
-    "usageUnlimited": "Kendi sunucunuz: plan sınırı yok"
+    "usageUnlimited": "Kendi sunucunuz: plan sınırı yok",
+    "emptyTunnels": "Henüz tünel yok.",
+    "emptyTunnelsLink": "İlk tünelini oluştur",
+    "emptyRequests": "Henüz istek yok; tünellerine istek geldikçe burada canlı görünür."
   },
   "tunnels": {
     "title": "Tüneller",
@@ -642,7 +645,22 @@
     "ephExpiredDelH": "Süresi doldu, {h} saat sonra silinecek",
     "ephExpiredDelHM": "Süresi doldu, {h} sa {m} dk sonra silinecek",
     "ephExpiredDelM": "Süresi doldu, {m} dk sonra silinecek",
-    "ephExpiredDelSoon": "Süresi doldu, birazdan silinecek"
+    "ephExpiredDelSoon": "Süresi doldu, birazdan silinecek",
+    "alsoAt": "Ayrıca:",
+    "addressPreview": "Adres: {address}",
+    "nameAdd": "Ad ver",
+    "nameNewPlaceholder": "yeni ad (örn. oyun)",
+    "nameAdded": "Tünele ad verildi.",
+    "nameAddFailed": "Ad verilemedi.",
+    "namePortHint": "Bağlantı adresi aynı kalır: {address}",
+    "typeLabel": "Tür",
+    "addressLabel": "Adres",
+    "addressPort": "Genel port (otomatik)",
+    "addressSniAuto": "Alan adı (SNI, otomatik)",
+    "addressSni": "{name} (SNI)",
+    "addressPortHint": "Tünele boş bir genel port verilir; herkes sunucu adresi ve portla doğrudan bağlanır. Oyun sunucusu, SSH ve veritabanı için uygundur.",
+    "addressSniHint": "Alan adıyla (TLS SNI) yayınlanır; genel port açılmaz. Bağlanan taraf TLS kullanmalı ya da zorven forward çalıştırmalıdır.",
+    "createdPort": "Tünel oluşturuldu. Bağlantı adresi: {address}"
   },
   "domains": {
     "title": "Domainler & Özel Alan Adları",
@@ -758,13 +776,14 @@
     "wildOrSingle": "Ya da yalnızca bu alt alan adı için aşağıdaki kayıtlardan birini girin:",
     "selectClient": "İstemci seç…",
     "noTunnelsForClient": "Bu istemcide tünel yok",
-    "unknownClient": "Bilinmeyen istemci"
+    "unknownClient": "Bilinmeyen istemci",
+    "alsoAt": "Ayrıca:"
   },
   "clients": {
     "title": "İstemciler",
     "subtitle": "Tünel açan ajan makineleri, arka plan servisleri ve canlı donanım metrikleri.",
     "createdFor": "için istemci oluşturuldu",
-    "createdHint": "Cihazınızda tek bir komut çalıştırarak servisi otomatik kurabilir ve bağlayabilirsiniz.",
+    "createdHint": "Belirteci kopyala ve istemciyi indir; ikisi yeter.",
     "tabLinux": "Linux / macOS (systemd)",
     "tabWindows": "Windows (PowerShell Servisi)",
     "tabCli": "Manuel CLI (Hızlı Port)",
@@ -804,7 +823,24 @@
     "lastKnown": "son bilinen",
     "updateAvailable": "güncelleme var",
     "updateAvailableTitle": "Yeni sürüm yayında: {version}. İstemci otomatik güncellenir veya yeniden indirilebilir.",
-    "lastKnownMetrics": "Son bilinen"
+    "lastKnownMetrics": "Son bilinen",
+    "tokenLabel": "İstemci belirteci",
+    "copyToken": "Belirteci kopyala",
+    "tokenOnce": "Belirteç yalnız şimdi gösterilir; bu pencereyi kapatınca bir daha görüntülenemez.",
+    "downloadTitle": "İstemciyi indir",
+    "dlWindows": "Windows",
+    "dlMac": "macOS",
+    "dlLinux": "Linux masaüstü",
+    "dlCli": "Linux komut satırı",
+    "afterInstall": "Kurduktan sonra uygulamayı açıp belirteci yapıştır. Komut satırında: zorven authtoken BELİRTEÇ",
+    "oneLineInstall": "Tek komutla kurulum (sunucu ve terminal için)",
+    "copyFailed": "Kopyalanamadı; belirteci elle seçip kopyala.",
+    "namePh": "boş bırakabilirsin",
+    "nameOptional": "İsteğe bağlı. Boş bırakırsan geçici bir ad verilir; istemci ilk bağlandığında bilgisayarın adını alır. Sonradan değiştirebilirsin.",
+    "renameHint": "Ad yalnız görünen addır; var olan tünel adresleri değişmez.",
+    "editClient": "İstemciyi düzenle",
+    "renamed": "İstemci adı değiştirildi.",
+    "renameError": "Ad değiştirilemedi."
   },
   "tokens": {
     "title": "API & Güvenlik Yönetimi",
@@ -1224,7 +1260,7 @@
     "statDomainsHint": "Özel Domain / Toplam FQDN",
     "tabTenants": "Kiracılar ({n})",
     "tabClients": "Tüm İstemciler ({n})",
-    "tabHostnames": "Tüm Domainler ({n})",
+    "tabHostnames": "Alan Adları ve Tüneller ({n})",
     "allTenants": "Sistemdeki Tüm Kiracılar",
     "colSlugName": "Slug / İsim",
     "colTenantId": "Kiracı ID",
@@ -1246,8 +1282,8 @@
     "openTerminal": "Web Terminalini Aç",
     "openScreen": "Ekran Paylaşımını Aç",
     "screen": "Ekran",
-    "allHostnames": "Platformdaki Tüm Alan Adları",
-    "colFqdn": "Domain (FQDN)",
+    "allHostnames": "Platformdaki Tüm Alan Adları ve Tüneller",
+    "colFqdn": "Adres",
     "colType": "Tip",
     "colTargetTunnel": "Hedef Tünel / Servis",
     "idle": "Boşta (Bağlı değil)",
@@ -1266,7 +1302,10 @@
     "unfrozenOk": "'{fqdn}' çözüldü",
     "freezeFailed": "İşlem başarısız oldu",
     "reporterId": "Bildiren kimliği",
-    "reporterIdHint": "Ziyaretçinin tarayıcısına bırakılan kalıcı kimlik; aynı kişinin tekrarlanan bildirimlerini ayırt etmek için."
+    "reporterIdHint": "Ziyaretçinin tarayıcısına bırakılan kalıcı kimlik; aynı kişinin tekrarlanan bildirimlerini ayırt etmek için.",
+    "colProto": "Tünel türü",
+    "protoAll": "Tümü",
+    "noAddress": "Genel adresi yok"
   },
   "hostnameErr": {
     "name_reserved": "Bu ad platform için ayrılmış, seçilemez.",
@@ -1303,7 +1342,12 @@
     "mainNav": "Ana menü",
     "openMenu": "Menüyü aç",
     "closeMenu": "Menüyü kapat",
-    "contextTitle": "Aktif organizasyon ve proje — yönetmek için tıklayın"
+    "contextTitle": "Aktif organizasyon ve proje — yönetmek için tıklayın",
+    "group": {
+      "tunnel": "Tünel",
+      "access": "Erişim",
+      "platform": "Platform"
+    }
   },
   "status": {
     "online": "Çevrimiçi",
@@ -1567,7 +1611,8 @@
     "degradedClipboardTooLarge": "Pano metni 64 KiB sınırını aştığı için eşitlenmedi",
     "imeHint": "Metin girişi (IME, emoji) için ekrana tıklayın",
     "sasNeedsService": "Ctrl+Alt+Del için istemcinin servis olarak çalışması gerekir",
-    "serviceMode": "Bu istemci Windows servisi olarak çalışıyor; Windows servisleri ekranı yakalayamaz. Ekran paylaşımı için masaüstü uygulamasını ya da oturumunuzda `zorven --enable-screen` kullanın."
+    "serviceMode": "Bu istemci Windows servisi olarak çalışıyor; Windows servisleri ekranı yakalayamaz. Ekran paylaşımı için masaüstü uygulamasını ya da oturumunuzda `zorven --enable-screen` kullanın.",
+    "resolutionAuto": "Otomatik (pencereye göre)"
   },
   "terminal": {
     "connecting": "Bağlanıyor…",

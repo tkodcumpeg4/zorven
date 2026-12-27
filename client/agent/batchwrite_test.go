@@ -342,3 +342,133 @@ func TestCorkConnSingleWrite(t *testing.T) {
 		t.Fatalf("tek yazim bekleniyordu: %q %d", s, cnt.writes.Load())
 	}
 }
+
+// Etkilesimli sinif (ekran kareleri): acilden sonra, normalden once; kendi icinde sirali.
+// Aclik olmasin diye partide en az bir normal mesaj da bulunur; etkilesimli trafik
+// varken (ve bitiminden kisa sure sonra) normal veri parti basina kucuk tutulur.
+func TestBatchWriterTakeInteractive(t *testing.T) {
+	w := newBatchWriter(nil, nil)
+	mk := func(n int) *wmsg { return &wmsg{data: make([]byte, n)} }
+	u := &wmsg{data: make([]byte, 3), urgent: true}
+	i1, i2 := &wmsg{data: make([]byte, 100<<10), inter: true}, &wmsg{data: make([]byte, 200<<10), inter: true}
+	n1, n2, n3 := mk(40<<10), mk(20<<10), mk(40<<10)
+	w.urgent = []*wmsg{u}
+	w.inter = []*wmsg{i1, i2}
+	w.interAt = time.Now()
+	w.normal = []*wmsg{n1, n2, n3}
+	w.queued = len(n1.data) + len(n2.data) + len(n3.data)
+	if h := w.headLocked(); h != u {
+		t.Fatal("devir sirasi: once acil")
+	}
+	b := w.takeLocked(false)
+	// acil, iki etkilesimli (sirayla), sonra 64 KB'a sigan normal mesajlar (n1 + n2; n3 sigmaz)
+	if len(b) != 5 || b[0] != u || b[1] != i1 || b[2] != i2 || b[3] != n1 || b[4] != n2 {
+		t.Fatalf("parti sirasi beklenenden farkli: %d mesaj", len(b))
+	}
+	if len(w.inter) != 0 || len(w.normal) != 1 || w.queued != len(n3.data) {
+		t.Fatalf("kuyruk durumu: inter=%d normal=%d queued=%d", len(w.inter), len(w.normal), w.queued)
+	}
+	if h := w.headLocked(); h != n3 {
+		t.Fatal("kalan bas: n3")
+	}
+	// Etkilesimli kuyruk bos ama trafik taze: normal parti hala kucuk (tek buyuk mesaj yine de gider).
+	big1, big2 := mk(batchInteractiveBytes+1), mk(10)
+	w.normal = []*wmsg{big1, big2}
+	w.queued = len(big1.data) + len(big2.data)
+	if b := w.takeLocked(false); len(b) != 1 || b[0] != big1 {
+		t.Fatalf("taze etkilesimli trafikte parti kucuk kalmali: %d", len(b))
+	}
+	// Etkilesimli trafik bitti (pencere doldu): tam parti boyutuna donulur.
+	w.interAt = time.Now().Add(-2 * batchInteractiveWindow)
+	m1, m2 := mk(200<<10), mk(200<<10)
+	w.normal = []*wmsg{m1, m2}
+	w.queued = len(m1.data) + len(m2.data)
+	if b := w.takeLocked(false); len(b) != 2 {
+		t.Fatalf("pencere dolunca tam parti: %d", len(b))
+	}
+	// Devirde etkilesimli, normalin onunde.
+	w.inter, w.normal = []*wmsg{i1}, []*wmsg{n1}
+	if h := w.headLocked(); h != i1 {
+		t.Fatal("devir sirasi: etkilesimli normalden once")
+	}
+}
+
+// Gercek baglantida: megabaytlarca toplu veri kuyruktayken yazilan ekran karesi onlarin
+// onune gecer (eskiden hepsinin arkasinda beklerdi). Sunucu okumayi bekletir; kuyruk
+// dolunca isaret karesi yazilir, sonra okuma acilir ve varis sirasi olculur.
+func TestBatchWriterInteractiveJumpsBulk(t *testing.T) {
+	h := newBWHarness(t, true, true)
+	defer h.close()
+	bw := newBatchWriter(h.cli, h.cork)
+	const senders, size = 24, 256 << 10
+	var stop atomic.Bool
+	var sent atomic.Int64
+	var allSent atomic.Bool
+	var wg sync.WaitGroup
+	for s := 1; s <= senders; s++ {
+		wg.Add(1)
+		go func(s int) {
+			defer wg.Done()
+			for i := 0; !stop.Load(); i++ {
+				if bw.write(context.Background(), websocket.MessageBinary, msgOf(s, i, size), 30*time.Second, false) != nil {
+					return
+				}
+				sent.Add(1)
+			}
+		}(s)
+	}
+	// Kuyruk dolsun: her gonderen bir mesajla bekliyor olmali.
+	deadline := time.Now().Add(10 * time.Second)
+	queuedMsgs := func() int { bw.mu.Lock(); defer bw.mu.Unlock(); return len(bw.normal) }
+	for queuedMsgs() < senders-2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	before := queuedMsgs()
+	if before < senders/2 {
+		t.Fatalf("kuyruk dolmadi: %d mesaj", before)
+	}
+	stop.Store(true)
+	const marker = 9999
+	frameDone := make(chan error, 1)
+	go func() {
+		frameDone <- bw.writeInteractive(context.Background(), websocket.MessageBinary, msgOf(marker, 0, 1024), 30*time.Second)
+	}()
+	for {
+		bw.mu.Lock()
+		n := len(bw.inter)
+		bw.mu.Unlock()
+		if n == 1 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(h.hold) // sunucu okumaya baslar
+	go func() { wg.Wait(); allSent.Store(true) }()
+	afterMarker, seenMarker, got := 0, false, int64(0)
+	timeout := time.After(40 * time.Second)
+	// Tum gonderenler bitene VE gonderilen her toplu mesaj okunana kadar say (erken kesme eksik sayardi).
+	for !(allSent.Load() && seenMarker && got >= sent.Load()) {
+		select {
+		case d := <-h.recv:
+			if binary.BigEndian.Uint32(d[0:4]) == marker {
+				seenMarker = true
+				continue
+			}
+			got++
+			if seenMarker {
+				afterMarker++
+			}
+		case <-timeout:
+			t.Fatalf("zaman asimi: okunan %d / gonderilen %d, isaret=%v", got, sent.Load(), seenMarker)
+		}
+	}
+	if err := <-frameDone; err != nil {
+		t.Fatalf("ekran karesi yazilamadi: %v", err)
+	}
+	// Isaret karesi yazildiginda kuyrukta `before` toplu mesaj vardi; yazilmakta olan parti disinda
+	// hepsi ondan SONRA ulasmali (eski sirada hicbiri sonra ulasmazdi).
+	if afterMarker < before-4 {
+		t.Fatalf("ekran karesi toplu verinin onune gecmedi: ondan sonra %d toplu mesaj ulasti (kuyrukta %d vardi)", afterMarker, before)
+	}
+	t.Logf("kuyrukta %d toplu mesaj varken yazilan kare, %d tanesinin onune gecti", before, afterMarker)
+}

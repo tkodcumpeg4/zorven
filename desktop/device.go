@@ -215,17 +215,22 @@ func (a *App) StartDeviceLogin() string {
 	}
 	defer resp.Body.Close()
 	var out struct {
-		DeviceCode      string `json:"device_code"`
-		UserCode        string `json:"user_code"`
-		VerificationURI string `json:"verification_uri"`
-		Interval        int    `json:"interval"`
-		ExpiresIn       int    `json:"expires_in"`
+		DeviceCode              string `json:"device_code"`
+		UserCode                string `json:"user_code"`
+		VerificationURI         string `json:"verification_uri"`
+		VerificationURIComplete string `json:"verification_uri_complete"`
+		Interval                int    `json:"interval"`
+		ExpiresIn               int    `json:"expires_in"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.DeviceCode == "" {
 		return mustJSON(map[string]string{"error": tm("dev.badResponse")})
 	}
 
 	verify := base + out.VerificationURI + "?code=" + out.UserCode
+	// Sunucu tam adres verdiyse (panel hostu) o acilir; eski sunucularda goreli yol sunucu adresine eklenir.
+	if u := out.VerificationURIComplete; strings.HasPrefix(u, "https://") {
+		verify = u
+	}
 	if a.ctx != nil {
 		wailsrt.BrowserOpenURL(a.ctx, verify)
 	}

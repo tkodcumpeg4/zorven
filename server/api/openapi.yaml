@@ -21,7 +21,7 @@ info:
     2. **OAuth 2.1 erişim token'ı** (`at+jwt`): MCP istemcileri (Claude, ChatGPT vb.)
        için; bkz. aşağıdaki "OAuth 2.1 ve MCP" bölümü.
 
-    API erişimi **Pro ve üzeri** planlarda kullanılabilir.
+    API erişimi **tüm planlarda** kullanılabilir.
 
     ## Kapsamlar (scopes)
     API token'ları `kaynak:aksiyon` biçiminde kapsam taşır:
@@ -373,6 +373,8 @@ paths:
                 hostname_id: { type: string, description: "Opsiyonel mevcut hostname'e bağla" }
                 no_domain: { type: boolean, default: false, description: "true ise otomatik hostname atanmaz: tünelin kendi adresi olmaz ve yalnızca yol (path) yönlendirmesinin hedefi olarak kullanılır. `hostname_id` verilmişse etkisizdir." }
                 ttl_sec: { type: integer, example: 3600, description: "Tüneli geçici yapar: bu kadar saniye geçince arka planda kaldırılır (60-86400, aksi halde `422 invalid_ttl`). 0, negatif değer ya da hiç verilmemesi = kalıcı. Yanıtta `ephemeral: true` ve `expires_at` bulunur." }
+                proto: { type: string, enum: [http, tcp, udp], default: http, description: "Tünel türü: `http` (varsayılan), `tcp` ya da `udp`. tcp/udp için `target` `host:port` biçimindedir." }
+                exposure: { type: string, enum: [port, sni], description: "tcp/udp için genel adres: `port` (varsayılan, rezerve genel port) ya da `sni` (alan adıyla; yalnız tcp, `no_domain` ile kullanılamaz). Boş port kalmadıysa `503 port_unavailable`." }
       responses:
         "201":
           description: Oluşturuldu
@@ -1788,7 +1790,7 @@ paths:
     post:
       tags: [Policies]
       summary: "Politika oluştur"
-      description: "Pro+ plan (`policy_engine`). `config` içindeki `{{secret:ad}}` referansları kiracıda tanımlı olmalıdır (`422 unknown_secret`). Kapsam / erişim: Panel oturumu veya OAuth `full` kapsamı (API token'a kapalı). Owner/admin rolü gerekir."
+      description: "Tüm planlarda. `config` içindeki `{{secret:ad}}` referansları kiracıda tanımlı olmalıdır (`422 unknown_secret`). Kapsam / erişim: Panel oturumu veya OAuth `full` kapsamı (API token'a kapalı). Owner/admin rolü gerekir."
       requestBody:
         required: true
         content:
@@ -2477,7 +2479,7 @@ paths:
         - $ref: "#/components/parameters/IdempotencyKey"
       tags: [Tokens]
       summary: "API token oluştur"
-      description: "Token düz metni yalnızca bu yanıtta bir kez döner. Pro+ plan gerekir. Kapsam / erişim: yalnızca panel oturumu. OAuth `full` kapsamına da KAPALI (`403 full_scope_excluded`)."
+      description: "Token düz metni yalnızca bu yanıtta bir kez döner. Tüm planlarda. Kapsam / erişim: yalnızca panel oturumu. OAuth `full` kapsamına da KAPALI (`403 full_scope_excluded`)."
       requestBody:
         required: true
         content:
@@ -2545,7 +2547,7 @@ paths:
     post:
       tags: [Tokens]
       summary: "API token oluştur (takma ad)"
-      description: "Token düz metni yalnızca bu yanıtta bir kez döner. Pro+ plan gerekir. Kapsam / erişim: yalnızca panel oturumu. OAuth `full` kapsamına da KAPALI (`403 full_scope_excluded`)."
+      description: "Token düz metni yalnızca bu yanıtta bir kez döner. Tüm planlarda. Kapsam / erişim: yalnızca panel oturumu. OAuth `full` kapsamına da KAPALI (`403 full_scope_excluded`)."
       requestBody:
         required: true
         content:
@@ -3106,6 +3108,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /admin/tunnel-domain/report:
+    get:
+      tags: ["Platform admin"]
+      summary: "Kiracı içerik alanı ad çakışma raporu"
+      description: "Kapsam / erişim: yalnız gerçek platform yöneticileri; aksi halde `403 forbidden`. `domain` (örn. zorven.dev) verilmezse yapılandırılmış içerik alanı kullanılır. Global tünel adlarındaki çakışmaları ve rezerve etiketli adları listeler."
+      parameters:
+        - { name: domain, in: query, required: false, schema: { type: string, example: "zorven.dev" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /admin/hostnames:
     get:
       tags: ["Platform admin"]
@@ -3114,6 +3133,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - { name: proto, in: query, required: false, schema: { type: string, enum: [http, tcp, udp] }, description: "Tünel türüne göre süz: `http`, `tcp`, `udp`. Adı olmayan tüneller de listelenir (`fqdn` boş, `type: tunnel`)." }
       responses:
         "200":
           description: OK
@@ -3519,6 +3539,8 @@ components:
         verified: { type: boolean }
         suspended_reason: { type: string, enum: [plan_limit], description: "Doluysa ad plan sınırı nedeniyle askıda (erişim kapalı, silinmedi)" }
         suspended_at: { type: string, format: date-time }
+        primary_fqdn: { type: string, description: "Kiracı içerik alanı (ZORVEN_TUNNEL_DOMAIN) açıkken kullanıcıya gösterilecek birincil adres; `fqdn` saklanan, kararlı addır (kapalıyken yer almaz)" }
+        also_fqdn: { type: string, description: "Aynı rotanın platform alanındaki (saklanan) adresi; yalnız `primary_fqdn` doluyken gelir" }
         created_at: { type: string, format: date-time }
 
     IPRule:
@@ -3571,9 +3593,10 @@ components:
         duration_sec: { type: integer }
         durations: { type: array, items: { type: integer } }
         available: { type: boolean }
-        host: { type: string, example: "door--ssh--acme.zorven.app" }
-        url: { type: string, example: "https://door--ssh--acme.zorven.app/" }
+        host: { type: string, example: "door--ssh--acme.zorven.dev" }
+        url: { type: string, example: "https://door--ssh--acme.zorven.dev/" }
         connect_address: { type: string, example: "zorven.app:10005" }
+        also_host: { type: string, description: "Aynı kapının platform alanındaki adresi (ZORVEN_TUNNEL_DOMAIN açıkken)" }
         proto: { type: string }
         exposure: { type: string }
         access_mode: { type: string }
@@ -3760,7 +3783,7 @@ components:
         updated_at: { type: string, format: date-time }
         bot:
           type: object
-          description: "Bot koruması (proof-of-work doğrulama). mode=always ve hız sınırı Pro+; alt planda always -> suspicious, rate uygulanmaz (ayar silinmez)."
+          description: "Bot koruması (proof-of-work doğrulama). Tüm planlarda."
           properties:
             mode: { type: string, enum: [off, suspicious, always] }
             difficulty: { type: integer, minimum: 12, maximum: 22, default: 18, description: "PoW bit sayısı (12-22, varsayılan 18)" }
@@ -3770,7 +3793,7 @@ components:
             block_empty_ua: { type: boolean, default: false, description: "User-Agent'ı boş istekleri engelle (varsayılan false)" }
         rate:
           type: object
-          description: "Hız sınırı (tünel+IP, pencere başına). Pro+."
+          description: "Hız sınırı (tünel+IP, pencere başına)."
           properties:
             enabled: { type: boolean }
             requests: { type: integer, minimum: 1, maximum: 1000000, default: 120, description: "Pencere başına istek (1-1000000, varsayılan 120)" }

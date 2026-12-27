@@ -146,12 +146,12 @@ func TestAdaptCtl(t *testing.T) {
 	if a.Quality() != 80 || a.FPS() != 20 {
 		t.Fatal("baslangic tavanda olmali")
 	}
-	// tikanma: dusus, tabana kadar
+	// tikanma: dusus, tabana kadar (sira: kalite, cozunurluk, en son fps)
 	for i := 0; i < 20; i++ {
 		a.Observe(400 * time.Millisecond)
 	}
-	if a.Quality() != screen2MinQuality || a.FPS() != screen2MinFPS {
-		t.Fatalf("taban: q=%d fps=%d", a.Quality(), a.FPS())
+	if a.Quality() != screen2MinQuality || a.FPS() != screen2MinFPS || a.ScalePct() == 100 {
+		t.Fatalf("taban: q=%d fps=%d olcek=%d", a.Quality(), a.FPS(), a.ScalePct())
 	}
 	// rahat: yavas yukselis, 8 kareden once degismez
 	for i := 0; i < screen2RaiseAfter-1; i++ {
@@ -159,14 +159,15 @@ func TestAdaptCtl(t *testing.T) {
 			t.Fatal("erken yukseldi")
 		}
 	}
-	if !a.Observe(time.Millisecond) || a.Quality() != screen2MinQuality+5 || a.FPS() != screen2MinFPS+screen2RaiseFPS {
+	// yukselis sirasi: once fps (kalite, fps tavana cikana kadar bekler)
+	if !a.Observe(time.Millisecond) || a.Quality() != screen2MinQuality || a.FPS() != screen2MinFPS+screen2RaiseFPS {
 		t.Fatalf("yukselis: q=%d fps=%d", a.Quality(), a.FPS())
 	}
 	// orta bolge sayaci sifirlar
 	for i := 0; i < screen2RaiseAfter-1; i++ {
 		a.Observe(time.Millisecond)
 	}
-	a.Observe(a.Interval() / 2)
+	a.Observe(a.Interval() * 3 / 4) // orta bolge: aralik/2 ile aralik arasi
 	for i := 0; i < screen2RaiseAfter-1; i++ {
 		if a.Observe(time.Millisecond) {
 			t.Fatal("sayac sifirlanmaliydi")
@@ -201,9 +202,9 @@ func TestAdaptCtlNewRules(t *testing.T) {
 	if a.Observe(time.Millisecond); a.FPS() != 30 {
 		t.Fatal("rahat kare sonrasi fps ayni olmali")
 	}
-	// art arda iki yavas kare dusurur
+	// art arda iki yavas kare dusurur: ilk adim kalitedir, fps korunur
 	a.Observe(iv + iv/4)
-	if !a.Observe(iv+iv/4) || a.FPS() != 22 || a.Quality() != 70 {
+	if !a.Observe(iv+iv/4) || a.FPS() != 30 || a.Quality() != 80-screen2QualityDrop {
 		t.Fatalf("iki yavas kare: q=%d fps=%d", a.Quality(), a.FPS())
 	}
 	// yavas, rahat, yavas: art arda degil => dusmez
@@ -215,15 +216,28 @@ func TestAdaptCtlNewRules(t *testing.T) {
 	}
 	// siddetli (>3 aralik) tek karede hemen dusurur
 	c := newAdaptCtl(80, 30)
-	if !c.Observe(4*c.Interval()) || c.FPS() != 22 {
-		t.Fatalf("siddetli: fps=%d", c.FPS())
+	if !c.Observe(4*c.Interval()) || c.Quality() != 80-screen2QualityDrop || c.FPS() != 30 {
+		t.Fatalf("siddetli: q=%d fps=%d", c.Quality(), c.FPS())
 	}
-	// yukselis: 4 rahat kare, +3 fps, 30 tavan
+	// yukselis: 4 rahat kare; fps zaten tavanda (30) oldugu icin kalite +5
 	for i := 0; i < screen2RaiseAfter; i++ {
 		c.Observe(time.Millisecond)
 	}
-	if c.FPS() != 25 {
-		t.Fatalf("yukselis: fps=%d", c.FPS())
+	if c.FPS() != 30 || c.Quality() != 80-screen2QualityDrop+5 {
+		t.Fatalf("yukselis: q=%d fps=%d", c.Quality(), c.FPS())
+	}
+	// fps tavanin altindayken yukselis once fps'e gider: +3
+	e := newAdaptCtl(35, 30) // kalite tabanda: tikanma cozunurluge, sonra fps'e vurur
+	e.Observe(4 * e.Interval())
+	e.Observe(4 * e.Interval())
+	if e.FPS() != 22 {
+		t.Fatalf("on kosul: fps=%d", e.FPS())
+	}
+	for i := 0; i < screen2RaiseAfter; i++ {
+		e.Observe(time.Millisecond)
+	}
+	if e.FPS() != 25 {
+		t.Fatalf("fps yukselisi: fps=%d", e.FPS())
 	}
 	// 30 tavani: istenen 30 kabul edilir
 	if d := newAdaptCtl(80, 30); d.FPS() != 30 {

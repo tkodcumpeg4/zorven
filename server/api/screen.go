@@ -161,6 +161,8 @@ func (s *Server) screenHandler(w http.ResponseWriter, r *http.Request) {
 	mode := q.Get("mode") // auto|screen2|mjpeg|h264
 	display := atoiDefault(q.Get("display"), 0)
 
+	// Yavas izleyicide karelerin cekirdek tamponunda birikmesini sinirla (sendbacklog.go).
+	limitViewerBacklog(r.Context())
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 	})

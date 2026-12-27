@@ -46,7 +46,7 @@ func (h *Handler) serveWebSocketLog(w http.ResponseWriter, r *http.Request, sess
 	// Hijack oncesi hata yanitlari (writeError) da kimligi tasisin.
 	w.Header().Set(headerZorvenRequestID, zid)
 	w.Header().Set(obs.HeaderRequestID, fwdID)
-	logRec := &recorder{ResponseWriter: w, status: http.StatusSwitchingProtocols}
+	logRec := &recorder{ResponseWriter: w, status: http.StatusSwitchingProtocols, client: sess.ClientID}
 	logged := false
 	logOnce := func() {
 		if !logged {

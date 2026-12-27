@@ -54,7 +54,7 @@ RUN apk add --no-cache ca-certificates tzdata curl openssl
 RUN addgroup -S -g 65532 zorven \
  && adduser -S -D -H -u 65532 -G zorven -h /app/state -s /sbin/nologin zorven \
  && install -d -o 65532 -g 65532 -m 0750 /app/state \
- && install -d -o 0 -g 0 -m 0755 /app/server/bin /app/certs /app/data
+ && install -d -o 0 -g 0 -m 0755 /app/server/bin /app/certs /app/data /app/bin
 
 COPY --from=builder /app/zorven-server /app/zorven-server
 

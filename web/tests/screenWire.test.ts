@@ -93,3 +93,11 @@ test('shouldMeasureRtt: yalniz acik WS ve gorunur sekme', () => {
   assert.equal(shouldMeasureRtt('visible', false), false)
   assert.equal(shouldMeasureRtt('prerender', true), false)
 })
+
+test('parseCapsExtra: gercek ekran boyutu (yeni ajan) ikisi de gecerliyse alinir', () => {
+  assert.deepEqual(parseCapsExtra({ screen_w: 2560, screen_h: 1440 }), { clipboardImage: false, screenW: 2560, screenH: 1440 })
+  // eksik, sifir, kesirli ya da asiri deger: yok sayilir (panel kare boyutundan tahmin eder)
+  for (const bad of [{ screen_w: 1920 }, { screen_w: 0, screen_h: 1080 }, { screen_w: 1920.5, screen_h: 1080 }, { screen_w: 99999, screen_h: 1080 }, { screen_w: '1920', screen_h: '1080' }]) {
+    assert.deepEqual(parseCapsExtra(bad as any), { clipboardImage: false })
+  }
+})

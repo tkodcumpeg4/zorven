@@ -52,13 +52,14 @@ func dashboardHandler() http.Handler {
 		if p == "" {
 			p = "index.html"
 		}
-		// Panel bir uygulamadir, arama motorlari icin degil: robots.txt tum
-		// taramayi kapatir (onceden SPA kabugu 200 ile donuyordu = soft-404),
-		// HTML yanitlar X-Robots-Tag: noindex tasir. Tanitim sitesi ayri host.
+		// Panel bir uygulamadir, arama motorlari icin degil. Sayfalarin taranmasina
+		// IZIN verilir ki HTML yanitlardaki X-Robots-Tag: noindex gorulsun: robots.txt
+		// taramayi tumden kapatinca arama motorlari basligi goremiyor ve adresi
+		// icersiz olarak dizinde tutuyordu (GSC/Bing, 2026-12-22). Yalniz API kapali.
 		if p == "robots.txt" {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Header().Set("Cache-Control", "public, max-age=3600")
-			w.Write([]byte("User-agent: *\nDisallow: /\n"))
+			w.Write([]byte("User-agent: *\nDisallow: /api/\n"))
 			return
 		}
 

@@ -29,6 +29,12 @@ type DualCertManager struct {
 	Store           store.Store
 	AutocertManager *autocert.Manager
 
+	// ContentDomain: kiraci icerik alan adi (ZORVEN_TUNNEL_DOMAIN; tunel adlari).
+	// SetContentCert ile yuklenen ikinci joker sunulur. Hicbir durumda platform sertifikasi bu adlara verilmez ve bu adlar icin
+	// ad basina ACME yapilmaz.
+	ContentDomain string
+	contentCert   atomic.Pointer[tls.Certificate]
+
 	mu       sync.RWMutex
 	devCerts map[string]*tls.Certificate
 
@@ -141,6 +147,15 @@ func (m *DualCertManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certi
 		return m.getOrCreateDevCert(sni)
 	}
 
+	// 2a'. Kiraci icerik alani: ZORVEN_TUNNEL_TLS_CERT/KEY jokeri.
+	if c := m.contentCert.Load(); c != nil && m.ContentDomain != "" && coversOneLevel(sni, m.ContentDomain) {
+		return c, nil
+	}
+	// Icerik alani adlari icin ACME / platform sertifikasi / ozel alan adi yolu YOK: joker yoksa el sikisma reddedilir.
+	if m.ContentDomain != "" && (sni == m.ContentDomain || strings.HasSuffix(sni, "."+m.ContentDomain)) {
+		return nil, fmt.Errorf("icerik alani icin joker sertifika yuklu degil: %s", sni)
+	}
+
 	// 2. Platform domaini veya platform alt alani ise varsayilan (wildcard) sertifika:
 	if m.PlatformDomain != "" {
 		if sni == m.PlatformDomain || strings.HasSuffix(sni, "."+m.PlatformDomain) {
@@ -175,6 +190,20 @@ func (m *DualCertManager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certi
 	// 5. ACME email yapilandirilmamissa (or. lokal test veya gelistirme):
 	// On-the-fly self-signed sertifika uret ve onbellekle.
 	return m.getOrCreateDevCert(sni)
+}
+
+func coversOneLevel(host, domain string) bool {
+	if domain == "" || !strings.HasSuffix(host, "."+domain) {
+		return false
+	}
+	return !strings.Contains(strings.TrimSuffix(host, "."+domain), ".")
+}
+
+// SetContentCert, icerik alani jokerini (ZORVEN_TUNNEL_TLS_CERT/KEY) baglantilari kesmeden degistirir.
+func (m *DualCertManager) SetContentCert(c *tls.Certificate) {
+	if c != nil {
+		m.contentCert.Store(c)
+	}
 }
 
 func (m *DualCertManager) getOrCreateDevCert(host string) (*tls.Certificate, error) {

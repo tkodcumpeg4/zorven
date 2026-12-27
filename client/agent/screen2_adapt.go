@@ -29,16 +29,45 @@ const (
 	screen2SlowWrite = 250 * time.Millisecond
 )
 
-// adaptCtl, yazma suresine gore JPEG kalitesini ve FPS'i ayarlar.
+// Dinamik cozunurluk (tikaniklikta kareyi kucultme).
 //
-// Gozlenen olcu "kareyi WSS'e yazma suresi" (coder/websocket TCP tamponu
-// dolunca yazmada bloklar; bu sure ag basincinin dogrudan olcusudur).
+// Kalite tabana (35) indigi halde hat kareleri tasiyamiyorsa tek secenek fps'i
+// 3'e kadar dusurmekti: tam cozunurlukte, saniyede 3 kare (donuk goruntu).
+// Bunun yerine once COZUNURLUK kademeli dusurulur (kare ~yariya, sonra ~dortte
+// bire iner), fps en son duser. Ekran durulunca tam cozunurluge donulur ve dusuk
+// kaliteyle gitmis karolar yenilenir (bkz. screen2_refine.go).
+var screen2ScaleSteps = [...]int{100, 75, 50}
+
+const (
+	// screen2QualityDrop: tikanmada kalite indirimi (puan).
+	screen2QualityDrop = 15
+	// screen2ScaleHoldDown: iki dusus arasi en az sure (ilk dususun tam karesi gitsin,
+	// etkisi gorulsun); bu sirada tikanma surerse fps duser.
+	screen2ScaleHoldDown = 700 * time.Millisecond
+	// screen2ScaleHoldUp: bir degisimden sonra yukselmeden once beklenen sure; yukselisten
+	// kisa sure (screen2ScaleFlapSpan) sonra yeniden dusulurse iki katina cikar (salinim korumasi).
+	screen2ScaleHoldUp    = 8 * time.Second
+	screen2ScaleHoldUpMax = 60 * time.Second
+	screen2ScaleFlapSpan  = 20 * time.Second
+)
+
+// adaptCtl, yazma suresine gore JPEG kalitesini, cozunurlugu ve FPS'i ayarlar.
+//
+// Gozlenen olcu "kareyi WSS'e yazma suresi" (gonderilmemis veri sinirina
+// (sendbacklog_unix.go) ya da TCP tamponuna dayaninca yazma bloklar; bu sure ag
+// basincinin dogrudan olcusudur).
 // Kurallar:
 //   - yazma > aralik: yavas kare; art arda screen2SlowStreak yavas kare =>
-//     tikanma: kalite -10, fps *3/4. Yazma > 250 ms (ya da > 3 aralik) hemen dusurur.
-//   - yazma < aralik/4: rahat kare; art arda screen2RaiseAfter rahat kare =>
-//     fps +3, kalite +5 (tavana kadar).
+//     tikanma. Yazma > 250 ms (ya da > 3 aralik) tek karede tikanma sayilir.
+//     Her tikanmada TEK adim atilir, sirayla: kalite -15 (tabana kadar), sonra
+//     cozunurluk bir kademe (100 -> 75 -> 50), en son fps *3/4.
+//   - yazma < aralik/2: rahat kare; art arda screen2RaiseAfter rahat kare =>
+//     tek adim, ters sirayla: fps +3 (tavana kadar), sonra kalite +5, en son
+//     (yazma < aralik/4 ve bekleme dolduysa) cozunurluk bir kademe.
 //   - aradaki kareler sayaclari sifirlar.
+//
+// Olcum (screen2_wan_test.go): eski kural kalite ile fps'i birlikte dusurup
+// birlikte yukseltiyordu; dar hatta tam cozunurlukte 3-7 kare/sn'de takiliyordu.
 //
 // Goroutine-guvenlidir (yakalama ve gonderici asamalari ayri goroutine'lerdir).
 type adaptCtl struct {
@@ -46,6 +75,11 @@ type adaptCtl struct {
 	maxQ, maxFPS int
 	q, fps       int
 	good, slow   int
+	// Dinamik cozunurluk: scale, screen2ScaleSteps indeksi (0 = tam).
+	scale     int
+	scaleAt   time.Time     // son degisim
+	scaleUpAt time.Time     // son YUKSELIS (salinim tespiti)
+	scaleHold time.Duration // yukselis oncesi bekleme (0 => screen2ScaleHoldUp)
 	// fb, sunucu geri bildirimi (FeatureScreen2Feedback) katman basina durumu;
 	// anahtar katman kimligi (-1: katmansiz akis).
 	fb map[int]*fbState
@@ -112,11 +146,13 @@ func (a *adaptCtl) Interval() time.Duration {
 func (a *adaptCtl) interval() time.Duration { return time.Second / time.Duration(a.fps) }
 
 // Observe, bir karenin yazma suresini bildirir ve degisiklik olduysa true doner.
-func (a *adaptCtl) Observe(write time.Duration) bool {
+func (a *adaptCtl) Observe(write time.Duration) bool { return a.observeAt(time.Now(), write) }
+
+func (a *adaptCtl) observeAt(now time.Time, write time.Duration) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	interval := a.interval()
-	oq, of := a.q, a.fps
+	oq, of, os := a.q, a.fps, a.scale
 
 	slow := write > interval
 	severe := write > screen2SlowWrite || write > 3*interval
@@ -128,33 +164,74 @@ func (a *adaptCtl) Observe(write time.Duration) bool {
 	}
 	switch {
 	case slow && (severe || a.slow >= screen2SlowStreak):
-		// Tikanma: kaliteyi ve FPS'i hizla dusur.
+		// Tikanma. Sira: once kalite, sonra cozunurluk, EN SON kare hizi. Hareket
+		// halindeki ekranda akicilik ayrintidan onemlidir; ayrinti ekran durulunca
+		// geri gelir (durulma yenilemesi, screen2_refine.go).
 		a.slow = 0
-		a.q -= 10
-		if a.q < a.minQ() {
-			a.q = a.minQ()
+		switch {
+		case a.q > a.minQ():
+			a.q = max(a.q-screen2QualityDrop, a.minQ())
+		case a.scale < len(screen2ScaleSteps)-1 && (a.scaleAt.IsZero() || now.Sub(a.scaleAt) >= screen2ScaleHoldDown):
+			if !a.scaleUpAt.IsZero() && now.Sub(a.scaleUpAt) < screen2ScaleFlapSpan {
+				a.scaleHold = min(max(a.scaleHold, screen2ScaleHoldUp)*2, screen2ScaleHoldUpMax)
+			}
+			a.scale++
+			a.scaleAt = now
+		default:
+			a.fps = max(a.fps*3/4, a.minFPS())
 		}
-		a.fps = a.fps * 3 / 4
-		if a.fps < a.minFPS() {
-			a.fps = a.minFPS()
-		}
-	case write < interval/4:
+	case write < interval/2:
+		// Rahat kare (hattin yarisindan azi kullaniliyor). Sira: once kare hizi,
+		// sonra kalite, en son cozunurluk (o da yalniz cok rahatken ve bekleme dolunca:
+		// kare ~2 kat buyur ve tam kare gerektirir).
 		a.good++
-		if a.good >= screen2RaiseAfter {
-			a.good = 0
-			a.fps += screen2RaiseFPS
-			if a.fps > a.maxFPS {
-				a.fps = a.maxFPS
-			}
-			a.q += 5
-			if a.q > a.maxQ {
-				a.q = a.maxQ
-			}
+		if a.good < screen2RaiseAfter {
+			break
+		}
+		a.good = 0
+		switch {
+		case a.fps < a.maxFPS:
+			a.fps = min(a.fps+screen2RaiseFPS, a.maxFPS)
+		case a.q < a.maxQ:
+			a.q = min(a.q+5, a.maxQ)
+		case a.scale > 0 && write < interval/4 && now.Sub(a.scaleAt) >= max(a.scaleHold, screen2ScaleHoldUp):
+			a.scale--
+			a.scaleAt, a.scaleUpAt = now, now
 		}
 	case !slow:
 		a.good = 0
 	}
-	return a.q != oq || a.fps != of
+	return a.q != oq || a.fps != of || a.scale != os
+}
+
+// ScalePct, gecerli cozunurluk olcegi (yuzde; 100 = tam).
+func (a *adaptCtl) ScalePct() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return screen2ScaleSteps[a.scale]
+}
+
+// RestoreScale, olcegi tama dondurur (ekran durulunca); degistiyse true. Salinim
+// sayaci etkilenmez: durulma, hattin rahatladigi anlamina gelmez.
+func (a *adaptCtl) RestoreScale(now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.scale == 0 {
+		return false
+	}
+	a.scale, a.scaleAt = 0, now
+	return true
+}
+
+// TargetQuality, uyarlama indirimi OLMADAN hedef kalite: kullanici tavani ile
+// katman spec kalitesinin (0 => yok) asgarisi. Durulma yenilemesi bu kaliteyle yapilir.
+func (a *adaptCtl) TargetQuality(specQ int) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if specQ > 0 && specQ < a.maxQ {
+		return specQ
+	}
+	return a.maxQ
 }
 
 // Sunucu geri bildirimi (uctan uca geri basinc) sabitleri.

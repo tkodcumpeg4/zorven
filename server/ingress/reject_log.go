@@ -140,10 +140,13 @@ func (h *Handler) logRejectID(tun store.HostRoute, r *http.Request, status int, 
 		return
 	}
 	h.emitEntry(reqlog.Entry{
-		ID:           id,
-		TunnelID:     tun.TunnelID,
-		TenantID:     tun.TenantID,
-		Hostname:     normalizeHost(r.Host),
+		ID:         id,
+		TunnelID:   tun.TunnelID,
+		TenantID:   tun.TenantID,
+		Hostname:   h.canonHost(r.Host),
+		ViaContent: h.Router != nil && h.Router.ViaContent(r.Host),
+		// Reddedilen istek bir istemciye gitmedi: dokumde tunelin birincil istemcisine yazilir.
+		ClientID:     tun.ClientID,
 		ClientIP:     clientIP(r),
 		Method:       r.Method,
 		Path:         r.URL.Path,

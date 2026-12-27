@@ -168,7 +168,7 @@ func (sm *screenManager) clipImageChunk(f protocol.BodyFrame) {
 
 // sendScreenInfo, monitor sayisini ve secili monitoru sunucuya bildirir
 // (yalniz FeatureScreenInfo pazarlandiysa; eski sunucu bu mesaji hic gormez).
-func (sm *screenManager) sendScreenInfo(ctx context.Context, sessionID string, display, displays int) {
+func (sm *screenManager) sendScreenInfo(ctx context.Context, sessionID string, display, displays, width, height int) {
 	if !sm.cs.screenInfo {
 		return
 	}
@@ -178,7 +178,10 @@ func (sm *screenManager) sendScreenInfo(ctx context.Context, sessionID string, d
 	if display < 0 || display >= displays {
 		display = 0
 	}
-	_ = sm.cs.sendControl(ctx, protocol.ScreenInfo{Type: protocol.TypeScreenInfo, SessionID: sessionID, Displays: displays, Display: display}, protocol.TypeScreenInfo)
+	if width <= 0 || height <= 0 || width > protocol.ScreenInfoMaxDim || height > protocol.ScreenInfoMaxDim {
+		width, height = 0, 0 // bilinmiyor: alanlar hic gonderilmez
+	}
+	_ = sm.cs.sendControl(ctx, protocol.ScreenInfo{Type: protocol.TypeScreenInfo, SessionID: sessionID, Displays: displays, Display: display, Width: width, Height: height}, protocol.TypeScreenInfo)
 }
 
 // clipboardWatch, pano izlemeyi acar/kapatir (yalniz kontrolcu izleyici varken).

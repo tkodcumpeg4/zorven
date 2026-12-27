@@ -192,6 +192,10 @@ type prefixConn struct {
 	prefix *bytes.Reader
 }
 
+// NetConn, alttaki baglantiyi verir (tls.Conn.NetConn ile ayni sozlesme): soket
+// secenegi ayarlamak isteyen kod sarmalayiciyi acabilsin (api/sendbacklog.go).
+func (p *prefixConn) NetConn() net.Conn { return p.Conn }
+
 func (p *prefixConn) Read(b []byte) (int, error) {
 	if p.prefix != nil && p.prefix.Len() > 0 {
 		n, err := p.prefix.Read(b)

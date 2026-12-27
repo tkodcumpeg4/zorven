@@ -189,12 +189,13 @@ const avgCpu = computed(() => {
 
         <p v-if="pending" class="px-4 py-6 text-sm text-fg-muted">{{ t('common.loading') }}</p>
 
+        <p v-else-if="!tunnels.length" class="px-4 py-6 text-sm text-fg-muted" data-testid="overview-empty-tunnels">{{ t('overview.emptyTunnels') }} <NuxtLink to="/tunnels" class="font-medium text-accent hover:underline">{{ t('overview.emptyTunnelsLink') }}</NuxtLink></p>
         <ul v-else class="divide-y divide-line">
           <li v-for="tn in tunnels" :key="tn.id"
               class="flex items-center justify-between gap-4 px-4 py-3">
             <div class="min-w-0">
               <p class="truncate font-mono text-sm">
-                {{ (tn.hostnames ?? []).map(h => h.fqdn).join(', ') || t('overview.noName') }}
+                {{ (tn.hostnames ?? []).map(h => h.primary_fqdn || h.fqdn).join(', ') || t('overview.noName') }}
               </p>
               <p class="mt-0.5 truncate font-mono text-[11px] text-fg-subtle">
                 {{ clientName(tn.client_id) }} → {{ tn.target }}
@@ -215,6 +216,7 @@ const avgCpu = computed(() => {
 
         <p v-if="pending" class="px-4 py-6 text-sm text-fg-muted">{{ t('common.loading') }}</p>
 
+        <p v-else-if="!requests.length" class="px-4 py-6 text-sm text-fg-muted">{{ t('overview.emptyRequests') }}</p>
         <ul v-else class="max-h-[420px] divide-y divide-line overflow-y-auto">
           <li v-for="r in requests" :key="r.id"
               class="flex items-center gap-3 px-4 py-2 text-sm">

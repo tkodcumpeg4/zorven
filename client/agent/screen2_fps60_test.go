@@ -196,20 +196,31 @@ func TestAdaptCtlSixtyFPS(t *testing.T) {
 		t.Fatalf("baslangic: fps=%d aralik=%v", a.FPS(), a.Interval())
 	}
 	iv := a.Interval()
-	// tek yavas kare dusurmez; art arda iki yavas kare dusurur: fps*3/4 = 45, kalite -10
+	// tek yavas kare dusurmez; art arda iki yavas kare dusurur: ilk adim kalite (-15), fps korunur
 	if a.Observe(iv + iv/4) {
 		t.Fatal("tek yavas kare dusurmemeli")
 	}
-	if !a.Observe(iv+iv/4) || a.FPS() != 45 || a.Quality() != 90 {
+	if !a.Observe(iv+iv/4) || a.FPS() != 60 || a.Quality() != 85 {
 		t.Fatalf("iki yavas kare: fps=%d q=%d", a.FPS(), a.Quality())
 	}
-	// siddetli (>3 aralik) tek karede hemen: 45 -> 33 -> 24 ... tabana (3) iner
-	want := []int{33, 24, 18, 13, 9, 6, 4, 3, 3}
+	// siddetli (>3 aralik) tek karede hemen. Sira: kalite tabana (70, 55, 40, 35), sonra
+	// cozunurluk bir kademe; bu sirada fps 60'ta kalir.
+	for i, q := range []int{70, 55, 40, 35, 35} {
+		a.Observe(4 * a.Interval())
+		if a.Quality() != q || a.FPS() != 60 {
+			t.Fatalf("kalite adimi %d: q=%d (beklenen %d) fps=%d", i, a.Quality(), q, a.FPS())
+		}
+	}
+	// Cozunurluk dususleri arasinda bekleme var; tikanma surerse fps tabana (3) iner.
+	want := []int{45, 33, 24, 18, 13, 9, 6, 4, 3, 3}
 	for i, w := range want {
 		a.Observe(4 * a.Interval())
 		if a.FPS() != w {
 			t.Fatalf("adim %d: fps=%d, beklenen %d", i, a.FPS(), w)
 		}
+	}
+	if a.ScalePct() != 75 {
+		t.Fatalf("kalite tabandayken cozunurluk bir kademe dusmeliydi: %d", a.ScalePct())
 	}
 	// rahat kareler: her screen2RaiseAfter karede +3, tavan 60'i asmaz
 	for i := 0; i < screen2RaiseAfter; i++ {

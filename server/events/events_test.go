@@ -92,3 +92,31 @@ func TestStopIsIdempotent(t *testing.T) {
 	stop()
 	stop() // ikinci cagri panic etmemeli (kapali kanali tekrar kapatma)
 }
+
+// Shutdown: acik abonelerin kanallari kapanir (SSE isleyicileri doner), sonraki abonelik kapali kanal alir,
+// abonenin kendi "stop" islevi sonradan cagrildiginda cift kapatma panigi olmaz.
+func TestBrokerShutdown(t *testing.T) {
+	b := New()
+	ch1, stop1 := b.Subscribe()
+	ch2, stop2 := b.Subscribe()
+	stop2() // biri kendi kendine ayrilmis
+	b.Shutdown()
+	if _, open := <-ch1; open {
+		t.Fatal("Shutdown acik abonenin kanalini kapatmali")
+	}
+	if _, open := <-ch2; open {
+		t.Fatal("ayrilan abonenin kanali kapali olmali")
+	}
+	stop1() // Shutdown'dan SONRA: panik olmamali
+	stop1()
+	b.Shutdown() // tekrar: zararsiz
+	if b.Count() != 0 {
+		t.Fatalf("abone kalmamali: %d", b.Count())
+	}
+	ch3, stop3 := b.Subscribe()
+	if _, open := <-ch3; open {
+		t.Fatal("kapanistan sonra abonelik kapali kanal dondurmeli")
+	}
+	stop3()
+	b.Publish("x", nil) // kapali broker'a yayin: panik olmamali
+}

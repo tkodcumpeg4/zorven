@@ -150,3 +150,104 @@ func ctxT(t *testing.T) context.Context {
 	t.Cleanup(cancel)
 	return ctx
 }
+
+// Sunucu duzgun kapandiktan sonra bir sure yanit vermezse (yeniden basliyor) ajan ussel geri cekilmeye girmez:
+// kisa, jitter'li araliklarla dener ve sunucu geri gelince birkac saniye icinde baglanir. Eskiden aralik 1, 2, 4,
+// 8, 16 ... sn buyudugu icin sunucu hazir olduktan sonra onlarca saniye daha baglanilmiyordu.
+func TestReconnectStaysFastWhileServerRestarts(t *testing.T) {
+	var mu sync.Mutex
+	var attempts, connects []time.Time
+	var phase int // 0: ilk baglanti (duzgun kapanir), 1: sunucu "kapali" (503), 2: geri geldi
+	var downSince, upSince time.Time
+	const down = 13 * time.Second
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		now := time.Now()
+		if phase == 1 && now.Sub(downSince) >= down {
+			phase, upSince = 2, now
+		}
+		p := phase
+		if p != 0 {
+			attempts = append(attempts, now)
+		}
+		mu.Unlock()
+		if p == 1 {
+			http.Error(w, "yeniden basliyor", http.StatusServiceUnavailable)
+			return
+		}
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		if _, _, err := c.Read(r.Context()); err != nil {
+			return
+		}
+		ack, _ := protocol.Marshal(protocol.HelloAck{Type: protocol.TypeHelloAck, ClientID: "c1", SessionID: "s", HeartbeatIntervalS: 30}, protocol.TypeHelloAck)
+		if err := c.Write(r.Context(), websocket.MessageText, ack); err != nil {
+			return
+		}
+		if p == 0 {
+			time.Sleep(50 * time.Millisecond)
+			mu.Lock()
+			phase, downSince = 1, time.Now()
+			mu.Unlock()
+			_ = c.Close(websocket.StatusNormalClosure, "server shutting down")
+			return
+		}
+		mu.Lock()
+		connects = append(connects, time.Now())
+		mu.Unlock()
+		_, _, _ = c.Read(r.Context()) // bagli kal
+	}))
+	t.Cleanup(srv.Close)
+	runAgentAgainst(t, srv, down+7*time.Second)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(connects) == 0 {
+		t.Fatalf("sunucu geri geldikten sonra baglanilmadi (deneme sayisi %d)", len(attempts))
+	}
+	// Eski davranista 13 sn'lik kesintide denemeler ~2, 3, 5, 9, 17. saniyelerde olurdu: geri gelis en erken 17. sn.
+	if lag := connects[0].Sub(upSince); lag > 4500*time.Millisecond {
+		t.Fatalf("sunucu hazir olduktan %s sonra baglanildi (en cok ~4 sn beklenir)", lag)
+	}
+	// Kesinti boyunca araliklar buyumez: ilk deneme 1-3 sn, sonrakiler 2-4 sn (+ istek suresi).
+	var downAttempts []time.Time
+	for _, a := range attempts {
+		if a.Before(upSince) {
+			downAttempts = append(downAttempts, a)
+		}
+	}
+	if len(downAttempts) < 4 {
+		t.Fatalf("13 sn'lik kesintide en az 4 deneme beklenirdi, %d", len(downAttempts))
+	}
+	for i := 1; i < len(downAttempts); i++ {
+		if gap := downAttempts[i].Sub(downAttempts[i-1]); gap < 1900*time.Millisecond || gap > 4400*time.Millisecond {
+			t.Fatalf("deneme %d: aralik %s (2-4 sn bekleniyordu)", i, gap)
+		}
+	}
+}
+
+func TestRestartRetryWait(t *testing.T) {
+	for _, c := range []struct {
+		elapsed time.Duration
+		lo, hi  time.Duration
+	}{{0, 2 * time.Second, 4 * time.Second}, {59 * time.Second, 2 * time.Second, 4 * time.Second}, {time.Minute, 5 * time.Second, 10 * time.Second}, {170 * time.Second, 5 * time.Second, 10 * time.Second}} {
+		lo, hi := time.Hour, time.Duration(0)
+		for i := 0; i < 2000; i++ {
+			w := restartRetryWait(c.elapsed)
+			lo, hi = min(lo, w), max(hi, w)
+		}
+		if lo < c.lo || hi >= c.hi || hi-lo < (c.hi-c.lo)*3/4 {
+			t.Fatalf("elapsed=%s: jitter araligi [%s, %s], beklenen [%s, %s)", c.elapsed, lo, hi, c.lo, c.hi)
+		}
+	}
+	// Sunucunun bilerek verdigi yanitlar pencereye girmez.
+	if restartRetryable(nil) || restartRetryable(errTooManyAttempts) || restartRetryable(ErrAlreadyConnected) {
+		t.Fatal("429/409 ve hatasiz durum yeniden baslatma penceresinde hizli denenmemeli")
+	}
+	if !restartRetryable(io.ErrUnexpectedEOF) {
+		t.Fatal("baglanti hatasi yeniden baslatma penceresinde hizli denenmeli")
+	}
+}

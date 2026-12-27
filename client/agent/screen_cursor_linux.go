@@ -24,9 +24,13 @@ type x11CursorSource struct {
 	shapes map[uint32]*cursorShape
 }
 
-func cursorSupported() bool { return true }
+// Wayland'de imlec ekran yayinina gomuludur (Mutter cursor-mode=1); X imlec sorgusu orada yanlis konum verir.
+func cursorSupported() bool { return !waylandSession() }
 
 func newCursorSource() cursorSource {
+	if waylandSession() {
+		return nil
+	}
 	conn, err := xgb.NewConn()
 	if err != nil {
 		return nil

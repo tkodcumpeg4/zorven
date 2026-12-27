@@ -254,6 +254,10 @@ export interface Hostname {
   verify_token?: string
   instructions?: VerificationInstructions
   created_at: string
+  /** Kiraci icerik alani (ZORVEN_TUNNEL_DOMAIN) aciksa kullaniciya gosterilecek birincil adres; fqdn saklanan, kararli addir. */
+  primary_fqdn?: string
+  /** Ayni rotanin platform alanindaki (saklanan) adresi; yalniz primary_fqdn doluyken gelir. */
+  also_fqdn?: string
 }
 
 export interface Tenant {
@@ -329,9 +333,15 @@ export interface ClientWithTenant extends Client {
   tenant_slug: string
 }
 
-export interface HostnameWithTenant extends Hostname {
+export interface HostnameWithTenant extends Omit<Hostname, 'type'> {
+  type: Hostname['type'] | 'tunnel'
   tenant_slug: string
   target?: string
+  /** Adi olmayan tuneller de listelenir: fqdn bos, type 'tunnel'. */
+  proto?: 'http' | 'tcp' | 'udp'
+  exposure?: string
+  public_port?: number
+  public_host?: string
 }
 
 export interface AdminGlobalStats {

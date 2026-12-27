@@ -75,8 +75,8 @@ func (s *Store) InsertRequestLogs(ctx context.Context, entries []reqlog.Entry) e
 }
 
 const insertRequestLogSQL = `INSERT INTO request_logs
-   (id, tenant_id, tunnel_id, hostname, client_ip, ts, method, path, status, duration_ms, bytes_in, bytes_out, reject_reason, worker)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+   (id, tenant_id, tunnel_id, hostname, client_ip, ts, method, path, status, duration_ms, bytes_in, bytes_out, reject_reason, worker, via_content, client_id)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
  ON CONFLICT (id) DO NOTHING`
 
 // pgText, Postgres text'in kabul etmedigi NUL baytini ve gecersiz UTF-8'i
@@ -94,7 +94,7 @@ func pgText(v string) string {
 func queueRequestLog(b *pgx.Batch, e reqlog.Entry) {
 	b.Queue(insertRequestLogSQL,
 		e.ID, pgText(e.TenantID), pgText(e.TunnelID), pgText(e.Hostname), pgText(e.ClientIP), e.TS,
-		pgText(e.Method), pgText(e.Path), e.Status, e.DurationMS, e.BytesIn, e.BytesOut, pgText(e.RejectReason), pgText(e.Worker))
+		pgText(e.Method), pgText(e.Path), e.Status, e.DurationMS, e.BytesIn, e.BytesOut, pgText(e.RejectReason), pgText(e.Worker), e.ViaContent, pgText(e.ClientID))
 }
 
 func (s *Store) execBatch(ctx context.Context, b *pgx.Batch) error {

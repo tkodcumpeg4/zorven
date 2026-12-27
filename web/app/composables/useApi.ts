@@ -216,12 +216,23 @@ export function useApi() {
     return res ?? []
   }
 
+  // Ad isteğe bağlı: boşsa sunucu rastgele bir ad verir ve istemci ilk bağlandığında bilgisayarın adını alır.
+  async function renameClient(id: string, name: string): Promise<Client> {
+    if (USE_MOCK) {
+      await delay()
+      const c = mockClients.find(x => x.id === id)
+      if (c) c.name = name
+      return c as Client
+    }
+    return req<Client>(`/clients/${encodeURIComponent(id)}`, { method: 'PATCH', body: { name } })
+  }
+
   async function createClient(name: string): Promise<CreateClientResponse> {
     if (USE_MOCK) {
       await delay(400)
       const client: Client = {
         id: `cli_${Math.random().toString(36).slice(2, 8)}`,
-        name, status: 'offline', created_at: new Date().toISOString(),
+        name: name || `cihaz-${Math.random().toString(36).slice(2, 7)}`, status: 'offline', created_at: new Date().toISOString(),
       }
       mockClients.push(client)
       return { client, token: `rpsh_live_${Math.random().toString(36).slice(2).padEnd(24, '0')}` }
@@ -252,7 +263,7 @@ export function useApi() {
    * dolunca sunucu tarafından silinir; verilmezse kalıcıdır. Sunucu 0/negatif
    * değeri sessizce "kalıcı" sayar, bu yüzden çağıran yalnızca geçerli değer göndermeli.
    */
-  async function createTunnel(input: { name: string, client_id: string, target: string, hostname_id?: string, no_domain?: boolean, ttl_sec?: number }): Promise<Tunnel> {
+  async function createTunnel(input: { name: string, client_id: string, target: string, hostname_id?: string, no_domain?: boolean, ttl_sec?: number, proto?: TunnelProto, exposure?: TunnelExposure }): Promise<Tunnel> {
     if (USE_MOCK) {
       await delay(400)
       const id = `tun_${Math.random().toString(36).slice(2, 8)}`
@@ -1342,7 +1353,7 @@ export function useApi() {
   const pageNetTunRules = (p: PageParams) => reqPage<NetTunRule>('/net/tun/rules', p, pickKey('rules'))
   const pageAdminTenants = (p: PageParams) => reqPage<TenantWithCounts>('/admin/tenants', p, asArr)
   const pageAdminClients = (p: PageParams) => reqPage<ClientWithTenant>('/admin/clients', p, asArr)
-  const pageAdminHostnames = (p: PageParams) => reqPage<HostnameWithTenant>('/admin/hostnames', p, asArr)
+  const pageAdminHostnames = (p: PageParams, proto = '') => reqPage<HostnameWithTenant>('/admin/hostnames', p, asArr, { proto })
   const pageAdminAbuseReports = (p: PageParams) => reqPage<AbuseReport>('/admin/abuse-reports', p, pickKey('reports'))
   // Guncellemeler: toplam X-Total-Count veya (eski sunucuda) govdedeki total.
   async function pageAdminUpdates(p: PageParams): Promise<PagedResult<any>> {
@@ -1398,7 +1409,7 @@ export function useApi() {
     pageSecrets, pageCaptchaSites, pagePolicies, pageMemberTokens,
     pageTeamMembers, pageRequests,
     listProjects, createProject, deleteProject, renameProject, deleteOrganization, getAccountDeletionPreview,
-    listClients, createClient, deleteClient,
+    listClients, createClient, renameClient, deleteClient,
     listTunnels, createTunnel, updateTunnel, deleteTunnel, getTunnelAccess, setTunnelAccess, revokeVisitorSessions,
     getTunnelDoor, setTunnelDoor, listDoorGrants, revokeDoorGrant,
     getTunnelReplicas, addTunnelReplica, removeTunnelReplica, getTunnelLB, setTunnelLB,

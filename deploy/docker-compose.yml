@@ -27,9 +27,13 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rpshell} -d ${POSTGRES_DB:-rpshell}"]
-      interval: 5s
+      # Her denetim yeni bir surec acar; 5 sn'de bir calismasi bosuna islemci harcar.
+      # Acilista sik (start_interval), sonra seyrek.
+      interval: 30s
       timeout: 5s
       retries: 5
+      start_period: 60s
+      start_interval: 2s
 
   zorven-primary:
     build:
@@ -181,6 +185,10 @@ services:
       # dev sertifikası üretir, doğrulanmış custom domain'ler için ACME kullanır.
       - ./certs:/app/certs
       - client_bins:/app/server/bin
+      # Yerinde guncelleme (konteyneri yeniden yaratmadan ikili degistirme):
+      # bu dizinde "zorven-server" varsa sunucu onunla calisir, SIGUSR2 gelince duzgun kapanip onu yeniden yukler.
+      # SALT OKUNUR: sunucu sureci buraya yazamaz; dosyayi yalniz sunucudaki yonetici (root) degistirir.
+      - ./bin:/app/bin:ro
       # Z3 Geo: ulke veritabani (MMDB, salt-okunur). Dosya: ${ZORVEN_DATA_DIR:-./data}/
       # GeoLite2-Country.mmdb (veya ZORVEN_GEOIP_DB ile baska ad). Yoksa ulke
       # "unknown" sayilir; dosya atomik degistirilmeli (gecici dosya + mv).
@@ -277,6 +285,8 @@ services:
       - POSTFIX_myhostname=mail.${PLATFORM_DOMAIN:-localhost}
     volumes:
       - dkim_keys:/etc/opendkim/keys
+      # Acilis betikleri (takma ad veritabani; bkz. mail-init/10-aliases.sh). Salt okunur.
+      - ./mail-init:/docker-init.d:ro
     expose:
       - "587"
 

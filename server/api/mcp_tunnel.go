@@ -57,7 +57,7 @@ func (s *Server) mcpURLs(r *http.Request, tenantID, tunnelID, path string) []str
 		if n.TunnelID != tunnelID || (n.Type == store.HostTypeCustom && !n.Verified) {
 			continue
 		}
-		out = append(out, "https://"+n.FQDN+path)
+		out = append(out, "https://"+s.publicFQDN(n.FQDN)+path)
 	}
 	return out
 }

@@ -67,6 +67,13 @@ func TestMiddlewareCSRFCookieWrites(t *testing.T) {
 		{"referer-fallback", http.MethodPost, "", "https://panel.zorven.app/tunnels", "application/json", `{}`, "", 204},
 		{"localhost-dev", http.MethodPost, "http://localhost:3000", "", "application/json", `{}`, "", 204},
 		{"tunnel-origin", http.MethodPost, "https://evil--acme.zorven.app", "", "application/json", `{}`, "", 403},
+		// Kiraci icerik alani (ZORVEN_TUNNEL_DOMAIN, ornek zorven.dev): tunel adlari ve platform
+		// adlarinin icerik alanindaki taklitleri (panel.zorven.dev) de panel yazma uclarinda GUVENILMEZ.
+		{"content-domain-tunnel-origin", http.MethodPost, "https://kisa.zorven.dev", "", "application/json", `{}`, "", 403},
+		{"content-domain-scoped-origin", http.MethodPost, "https://api--acme.zorven.dev", "", "application/json", `{}`, "", 403},
+		{"content-domain-panel-lookalike", http.MethodPost, "https://panel.zorven.dev", "", "application/json", `{}`, "", 403},
+		{"content-domain-apex", http.MethodPost, "https://zorven.dev", "", "application/json", `{}`, "", 403},
+		{"content-domain-referer", http.MethodPost, "", "https://kisa.zorven.dev/x", "application/json", `{}`, "", 403},
 		{"foreign-origin", http.MethodPost, "https://evil.example", "", "application/json", `{}`, "", 403},
 		{"null-origin", http.MethodPost, "null", "", "application/json", `{}`, "", 403},
 		{"no-origin", http.MethodPost, "", "", "application/json", `{}`, "", 403},

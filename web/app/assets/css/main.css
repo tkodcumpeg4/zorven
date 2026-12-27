@@ -294,18 +294,36 @@ html.light {
   /* Tablolar: kendi kabinda yatay kayar, ilk sutun (ad) sabit kalir */
   .overflow-x-auto, .overflow-auto { -webkit-overflow-scrolling: touch; max-width: 100%; }
   .overflow-x-auto > table th:first-child, .overflow-x-auto > table td:first-child,
-  .overflow-auto > table th:first-child, .overflow-auto > table td:first-child { position: sticky; left: 0; z-index: 1; background-color: var(--color-surface); max-width: 45vw; }
+  .overflow-auto > table th:first-child, .overflow-auto > table td:first-child { position: sticky; left: 0; z-index: 1; background-color: var(--color-surface); max-width: 45vw; overflow: hidden; }
+  /* Sabit ilk sutun 45vw ile sinirlidir; sigmayan icerik yandaki sutunun altina tasmaz, kirpilir.
+     (overflow-wrap:anywhere burada KULLANILMAZ: tablo sutununu tek harf genisligine dusurur.) */
   /* Kart tablo (table.zv-cards): satirlar kart olur; hucre etiketi data-label'dan gelir */
   table.zv-cards, table.zv-cards tbody { display: block; width: 100%; }
   table.zv-cards thead { display: none; }
   table.zv-cards tr { display: flex; flex-direction: column; gap: 0.375rem; padding: 0.75rem 1rem; }
   table.zv-cards td, .overflow-x-auto > table.zv-cards td:first-child {
-    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; flex-wrap: wrap;
     padding: 0 !important; position: static; max-width: none; background: none; text-align: right;
   }
+  /* Deger etiketin yanina sigmiyorsa alt satira iner; hucrenin disina tasmaz (uzun etiket + genis deger: metrikler, surum ve adres). */
+  table.zv-cards td > * { min-width: 0; max-width: 100%; }
   table.zv-cards td:first-child, .overflow-x-auto > table.zv-cards td:first-child { display: block; text-align: left; }
   table.zv-cards td[data-label]::before { content: attr(data-label); flex-shrink: 0; text-align: left; font-family: var(--font-mono); font-size: 0.6875rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-fg-muted); }
   table.zv-cards td p.truncate { white-space: normal; overflow-wrap: anywhere; }
   table.zv-cards td .flex.justify-end { justify-content: flex-start; }
   label, .grid > * { min-width: 0; }
+}
+
+/* Sayfa sutunu oranlari (tek kaynak).
+   Panelin ana kabi default.vue icindeki <main> ogesidir: genislik (max-w-6xl) ve kenar bosluklarini O verir.
+   Sayfalar kendi kaplarina yeniden genislik/kenar boslugu EKLEMEZ; yalniz su uc orandan birini secer ve
+   hepsi ayni sol kenardan baslar (basliklar sayfadan sayfaya kaymaz):
+     .zv-page      12/12  listeler, tablolar, panolar
+     .zv-page-md    9/12  ayar ve form sayfalari
+     .zv-page-sm    8/12  adim adim olusturma sayfalari
+   1280 pikselin altinda hepsi tam genisliktir (yan menu acikken dar oranlar icerigi sikistirir). */
+.zv-page { width: 100%; min-width: 0; }
+@media (min-width: 1280px) {
+  .zv-page-md { max-width: 75%; }
+  .zv-page-sm { max-width: 66.6667%; }
 }

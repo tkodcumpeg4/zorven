@@ -170,8 +170,11 @@ func (s *Server) deviceCode(w http.ResponseWriter, r *http.Request) {
 		"device_code":      req.DeviceCode,
 		"user_code":        req.UserCode,
 		"verification_uri": "/device",
-		"interval":         3,
-		"expires_in":       int(deviceCodeTTL.Seconds()),
+		// Tam adres (panel hostu): yeni istemciler bunu acar; "verification_uri" eski istemciler icin goreli kalir
+		// (onlar sunucu adresine ekler; kok alan adi /device yolunu panele yonlendirir).
+		"verification_uri_complete": s.panelBaseURL() + "/device?code=" + req.UserCode,
+		"interval":                  3,
+		"expires_in":                int(deviceCodeTTL.Seconds()),
 	})
 }
 

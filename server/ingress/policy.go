@@ -594,7 +594,7 @@ func rateLimitKey(rlKey string, r *http.Request, clientIP, tunnelID string) stri
 // birikir. mtlsOK, istegin dogrulanmis mTLS ile geldigini gosterir.
 func (rt *Router) evaluatePolicies(host string, r *http.Request, clientIP, tunnelID string, mtlsOK bool) policyOutcome {
 	rt.mu.RLock()
-	policies := rt.policies[normalizeHost(host)]
+	policies := rt.policies[rt.keyLocked(normalizeHost(host))]
 	rt.mu.RUnlock()
 	return rt.evaluatePolicyList(policies, r, clientIP, tunnelID, mtlsOK)
 }
@@ -606,7 +606,7 @@ func (rt *Router) evaluatePolicies(host string, r *http.Request, clientIP, tunne
 func (rt *Router) policiesForRoute(host string, route store.HostRoute) []*compiledPolicy {
 	rt.mu.RLock()
 	defer rt.mu.RUnlock()
-	base := rt.policies[normalizeHost(host)]
+	base := rt.policies[rt.keyLocked(normalizeHost(host))]
 	if route.PathPrefix == "" {
 		return base
 	}

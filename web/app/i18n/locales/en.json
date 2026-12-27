@@ -228,7 +228,10 @@
     "openTerminal": "Open Remote Terminal",
     "watchScreen": "Watch / Control Screen",
     "usageTitle": "Usage",
-    "usageUnlimited": "Self-hosted: no plan limits"
+    "usageUnlimited": "Self-hosted: no plan limits",
+    "emptyTunnels": "No tunnels yet.",
+    "emptyTunnelsLink": "Create your first tunnel",
+    "emptyRequests": "No requests yet; they appear here live as your tunnels receive traffic."
   },
   "tunnels": {
     "title": "Tunnels",
@@ -642,7 +645,22 @@
     "ephExpiredDelH": "Expired, will be deleted in {h} h",
     "ephExpiredDelHM": "Expired, will be deleted in {h} h {m} min",
     "ephExpiredDelM": "Expired, will be deleted in {m} min",
-    "ephExpiredDelSoon": "Expired, will be deleted shortly"
+    "ephExpiredDelSoon": "Expired, will be deleted shortly",
+    "alsoAt": "Also at",
+    "addressPreview": "Address: {address}",
+    "nameAdd": "Add name",
+    "nameNewPlaceholder": "new name (e.g. game)",
+    "nameAdded": "Name added to the tunnel.",
+    "nameAddFailed": "Could not add the name.",
+    "namePortHint": "The connection address stays the same: {address}",
+    "typeLabel": "Type",
+    "addressLabel": "Address",
+    "addressPort": "Public port (automatic)",
+    "addressSniAuto": "Domain (SNI, automatic)",
+    "addressSni": "{name} (SNI)",
+    "addressPortHint": "The tunnel gets a free public port; anyone connects directly with the server address and port. Good for game servers, SSH and databases.",
+    "addressSniHint": "Published by domain name (TLS SNI); no public port is opened. The connecting side must use TLS or run zorven forward.",
+    "createdPort": "Tunnel created. Connect to: {address}"
   },
   "domains": {
     "title": "Domains & Custom Domains",
@@ -758,13 +776,14 @@
     "wildOrSingle": "Or add one of the records below for this subdomain only:",
     "selectClient": "Select client…",
     "noTunnelsForClient": "No tunnels on this client",
-    "unknownClient": "Unknown client"
+    "unknownClient": "Unknown client",
+    "alsoAt": "Also at"
   },
   "clients": {
     "title": "Clients",
     "subtitle": "Agent machines that open tunnels, background services and live hardware metrics.",
     "createdFor": "client created",
-    "createdHint": "Run a single command on your device to install and connect the service automatically.",
+    "createdHint": "Copy the token and download the client; that is all you need.",
     "tabLinux": "Linux / macOS (systemd)",
     "tabWindows": "Windows (PowerShell Service)",
     "tabCli": "Manual CLI (Quick Port)",
@@ -804,7 +823,24 @@
     "lastKnown": "last known",
     "updateAvailable": "update available",
     "updateAvailableTitle": "New version available: {version}. The client updates automatically or can be re-downloaded.",
-    "lastKnownMetrics": "Last known"
+    "lastKnownMetrics": "Last known",
+    "tokenLabel": "Client token",
+    "copyToken": "Copy token",
+    "tokenOnce": "The token is shown only now; once you close this panel it cannot be displayed again.",
+    "downloadTitle": "Download the client",
+    "dlWindows": "Windows",
+    "dlMac": "macOS",
+    "dlLinux": "Linux desktop",
+    "dlCli": "Linux command line",
+    "afterInstall": "After installing, open the app and paste the token. On the command line: zorven authtoken TOKEN",
+    "oneLineInstall": "One-line install (for servers and the terminal)",
+    "copyFailed": "Could not copy; select the token and copy it manually.",
+    "namePh": "you can leave this empty",
+    "nameOptional": "Optional. If left empty a temporary name is assigned; the client takes the computer's name when it first connects. You can change it later.",
+    "renameHint": "The name is only a label; existing tunnel addresses do not change.",
+    "editClient": "Edit client",
+    "renamed": "Client renamed.",
+    "renameError": "Could not rename the client."
   },
   "tokens": {
     "title": "API & Security Management",
@@ -1224,7 +1260,7 @@
     "statDomainsHint": "Custom Domain / Total FQDN",
     "tabTenants": "Tenants ({n})",
     "tabClients": "All Clients ({n})",
-    "tabHostnames": "All Domains ({n})",
+    "tabHostnames": "Domains and Tunnels ({n})",
     "allTenants": "All Tenants in the System",
     "colSlugName": "Slug / Name",
     "colTenantId": "Tenant ID",
@@ -1246,8 +1282,8 @@
     "openTerminal": "Open Web Terminal",
     "openScreen": "Open Screen Sharing",
     "screen": "Screen",
-    "allHostnames": "All Domains on the Platform",
-    "colFqdn": "Domain (FQDN)",
+    "allHostnames": "All Domains and Tunnels on the Platform",
+    "colFqdn": "Address",
     "colType": "Type",
     "colTargetTunnel": "Target Tunnel / Service",
     "idle": "Idle (Not attached)",
@@ -1266,7 +1302,10 @@
     "unfrozenOk": "'{fqdn}' unfrozen",
     "freezeFailed": "Operation failed",
     "reporterId": "Reporter ID",
-    "reporterIdHint": "A persistent ID stored in the visitor's browser, used to spot repeated reports from the same person."
+    "reporterIdHint": "A persistent ID stored in the visitor's browser, used to spot repeated reports from the same person.",
+    "colProto": "Tunnel type",
+    "protoAll": "All",
+    "noAddress": "No public address"
   },
   "hostnameErr": {
     "name_reserved": "This name is reserved for the platform and cannot be chosen.",
@@ -1303,7 +1342,12 @@
     "mainNav": "Main menu",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
-    "contextTitle": "Active organization and project — click to manage"
+    "contextTitle": "Active organization and project — click to manage",
+    "group": {
+      "tunnel": "Tunnel",
+      "access": "Access",
+      "platform": "Platform"
+    }
   },
   "status": {
     "online": "Online",
@@ -1567,7 +1611,8 @@
     "degradedClipboardTooLarge": "Clipboard text exceeds the 64 KiB limit and was not synchronized",
     "imeHint": "Click the screen to enter text (IME, emoji)",
     "sasNeedsService": "Ctrl+Alt+Del requires the client to run as a service",
-    "serviceMode": "This client runs as a Windows service; Windows services cannot capture the screen. For screen sharing, use the desktop app or run `zorven --enable-screen` in your session."
+    "serviceMode": "This client runs as a Windows service; Windows services cannot capture the screen. For screen sharing, use the desktop app or run `zorven --enable-screen` in your session.",
+    "resolutionAuto": "Automatic (fit to window)"
   },
   "terminal": {
     "connecting": "Connecting…",

@@ -3,10 +3,12 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/tkodcumpeg4/zorven/server/obs"
+	"github.com/tkodcumpeg4/zorven/server/tenanthost"
 	"log/slog"
 	"net"
 	"net/http"
@@ -70,6 +72,10 @@ type Server struct {
 	// (or. "rpshell.app"). BOS ise subdomain tahsisi KAPALIDIR: tek etiket
 	// kendi basina bir adres degildir, uydurmaktansa acikca reddediyoruz.
 	PlatformDomain string
+
+	// TenantHosts (ZORVEN_TUNNEL_DOMAIN): kiraci icerik alani esleyicisi; nil = kapali (bugunku yanitlar).
+	// Adlar platform alani altinda saklanir; bu esleyici gosterilecek birincil adresi uretir.
+	TenantHosts *tenanthost.Mapper
 
 	// PortPool (K3), rezerve TCP/UDP port havuzu (IP yuvalari + aralik +
 	// karantina). nil ise eski davranis: tek yuva, 10000-10099, host=PlatformDomain.
@@ -306,6 +312,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/clients", s.listClients)
 	mux.HandleFunc("POST /api/v1/clients", s.createClient)
 	mux.HandleFunc("GET /api/v1/clients/{id}", s.getClient)
+	mux.HandleFunc("PATCH /api/v1/clients/{id}", s.renameClient)
 	mux.HandleFunc("DELETE /api/v1/clients/{id}", s.deleteClient)
 	mux.HandleFunc("POST /api/v1/clients/{id}/token", s.rotateToken)
 	mux.HandleFunc("POST /api/v1/terminal-ticket", s.issueTerminalTicket)
@@ -387,6 +394,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/admin/tenants", s.adminListTenants)
 	mux.HandleFunc("GET /api/v1/admin/clients", s.adminListClients)
 	mux.HandleFunc("GET /api/v1/admin/hostnames", s.adminListHostnames)
+	s.registerTenantHostRoutes(mux)
 	mux.HandleFunc("POST /api/v1/admin/switch-tenant", s.adminSwitchTenant)
 
 	// Kötüye kullanım (FAZ 4). Rapor ucu PUBLIC (main.go public dalinda);
@@ -737,10 +745,22 @@ func (s *Server) adminListHostnames(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, total, err := s.Store.AdminListAllHostnamesPage(r.Context(), pg)
+	proto := r.URL.Query().Get("proto")
+	switch proto {
+	case "", store.ProtoHTTP, store.ProtoTCP, store.ProtoUDP:
+	default:
+		writeJSONError(w, http.StatusBadRequest, "invalid_request", "proto http|tcp|udp olmalidir")
+		return
+	}
+	list, total, err := s.Store.AdminListAllHostnamesPage(r.Context(), proto, pg)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	for i := range list {
+		if list[i].PublicPort > 0 {
+			list[i].PublicHost = s.pool().Host(list[i].PublicIP)
+		}
 	}
 	if list == nil {
 		list = []store.HostnameWithTenant{}
@@ -924,8 +944,18 @@ func (s *Server) createClient(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if strings.TrimSpace(body.Name) == "" {
-		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_name", "name bos olamaz")
+	// Ad verilmezse rastgele bir adla baslar; istemci ilk baglandiginda bilgisayarinin adini alir.
+	autoName := strings.TrimSpace(body.Name) == ""
+	if autoName {
+		n, err := randomClientName()
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		body.Name = n
+	}
+	if msg := clientNameProblem(body.Name); msg != "" {
+		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_name", msg)
 		return
 	}
 	// "--" kiraci ayracidir (ad--<slug>); istemci adindan otomatik ad uretildigi
@@ -965,6 +995,13 @@ func (s *Server) createClient(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if autoName {
+		if ns, ok := s.Store.(store.ClientNamingStore); ok {
+			if err := ns.MarkClientNameAuto(r.Context(), c.ID); err != nil {
+				slog.Default().Warn("istemci adi otomatik olarak isaretlenemedi", "client", c.ID, "hata", err)
+			}
+		}
+	}
 	s.audit(r, "client.create", c.ID, c.Name)
 
 	// Token YALNIZCA burada doner; sunucu bundan sonra sadece hash'ini bilir.
@@ -972,6 +1009,78 @@ func (s *Server) createClient(w http.ResponseWriter, r *http.Request) {
 		"client": s.enrich(c),
 		"token":  full,
 	})
+}
+
+// randomClientName ad verilmeden olusturulan istemcinin gecici adi (ornek: cihaz-k3f9a).
+func randomClientName() (string, error) {
+	const abc = "abcdefghjkmnpqrstuvwxyz23456789"
+	var b [5]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	out := make([]byte, len(b))
+	for i, v := range b {
+		out[i] = abc[int(v)%len(abc)]
+	}
+	return "cihaz-" + string(out), nil
+}
+
+// clientNameProblem ad gecerli degilse nedenini doner (bos: gecerli).
+func clientNameProblem(name string) string {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return "name bos olamaz"
+	case len(name) > 63:
+		return "name en fazla 63 karakter olabilir"
+	case strings.Contains(name, "--"):
+		return "name ardisik tire (--) iceremez; bu ayrac kiraci adlari icin ayrilmistir"
+	}
+	return ""
+}
+
+// renameClient istemcinin adini degistirir (istege bagli; ad sonradan ayarlardan degistirilebilir).
+// Var olan tunel adresleri degismez; yalniz gorunen ad ve bundan sonra uretilecek adresler etkilenir.
+func (s *Server) renameClient(w http.ResponseWriter, r *http.Request) {
+	if !requireScope(w, r, ScopeClientsWrite) {
+		return
+	}
+	id := r.PathValue("id")
+	tenantID, ok := s.tenantFor(r)
+	if !ok {
+		writeJSONError(w, http.StatusInternalServerError, "no_tenant", "istek kiraci kapsami olmadan ulasti")
+		return
+	}
+	if !s.requireDeviceAccess(w, r, tenantID, id) {
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if msg := clientNameProblem(name); msg != "" {
+		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_name", msg)
+		return
+	}
+	ns, ok := s.Store.(store.ClientNamingStore)
+	if !ok {
+		writeJSONError(w, http.StatusNotImplemented, "not_supported", "bu depo yeniden adlandirmayi desteklemiyor")
+		return
+	}
+	if err := ns.RenameClient(r.Context(), tenantID, id, name); err != nil {
+		s.fail(w, err)
+		return
+	}
+	c, err := s.Store.GetClient(r.Context(), tenantID, id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r, "client.rename", c.ID, c.Name)
+	writeJSON(w, http.StatusOK, s.enrich(c))
 }
 
 func (s *Server) getClient(w http.ResponseWriter, r *http.Request) {
@@ -1149,10 +1258,26 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 		// TTLSec (FAZ 2 / F07): >0 ise tünel GECICIDIR ve süre dolunca arka plan
 		// süpürücüsü tarafından kaldırılır. 0 / yok = kalıcı tünel.
 		TTLSec int `json:"ttl_sec,omitempty"`
+		// Proto / Exposure: http (varsayilan) | tcp | udp; tcp/udp icin port (varsayilan,
+		// rezerve genel port) | sni (alan adiyla, yalniz tcp). Verilmezse eski davranis: http.
+		Proto    *string `json:"proto,omitempty"`
+		Exposure *string `json:"exposure,omitempty"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
+	proto, exposure, perr := normalizeProtoExposure(body.Proto, body.Exposure)
+	if perr == nil && proto == store.ProtoUDP && exposure == store.ExposureSNI {
+		perr = errors.New("udp tunelleri yalniz port ile yayinlanir")
+	}
+	if perr == nil && exposure == store.ExposureSNI && body.NoDomain {
+		perr = errors.New("sni ile yayinlanan tunel bir alan adi ister (no_domain kullanilamaz)")
+	}
+	if perr != nil {
+		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_proto", perr.Error())
+		return
+	}
+	raw := proto != store.ProtoHTTP
 	if body.Name == "" || body.ClientID == "" || body.Target == "" {
 		writeJSONError(w, http.StatusUnprocessableEntity, "missing_fields",
 			"name, client_id ve target zorunlu")
@@ -1168,7 +1293,12 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusConflict, "name_reserved", brandReservedMsg)
 		return
 	}
-	if !validTarget(body.Target) {
+	if raw && !validRawTarget(body.Target) {
+		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_target",
+			"tcp/udp tunelinde target host:port biciminde olmali (or. localhost:25565)")
+		return
+	}
+	if !raw && !validTarget(body.Target) {
 		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_target",
 			"target http:// veya https:// ile baslamali")
 		return
@@ -1188,6 +1318,12 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	if s.Entitlements != nil {
 		if err := s.Entitlements.CanCreateTunnel(r.Context(), tenantID); err != nil {
+			writeEntitlementError(w, err)
+			return
+		}
+	}
+	if raw && exposure == store.ExposurePort && !isPlatformAdmin(r.Context()) {
+		if err := s.checkPortQuota(r.Context(), tenantID); err != nil {
 			writeEntitlementError(w, err)
 			return
 		}
@@ -1252,6 +1388,30 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ham TCP/UDP: tur ve genel port, tunel duyurulmadan ONCE yazilir; port alinamazsa
+	// tunel geri alinir (portsuz, erisilemeyen bir tunel kalmasin).
+	if raw {
+		newID := t.ID
+		t, err = s.Store.UpdateTunnel(r.Context(), tenantID, newID, store.TunnelPatch{Proto: &proto, Exposure: &exposure})
+		if err != nil {
+			s.rollbackNewTunnel(r, tenantID, newID)
+			s.fail(w, err)
+			return
+		}
+		if exposure == store.ExposurePort {
+			a, aerr := s.allocateTunnelPort(r.Context(), tenantID, t.ID)
+			if aerr != nil {
+				s.rollbackNewTunnel(r, tenantID, t.ID)
+				s.logger().Warn("rezerve port tahsis edilemedi", "tunnel", t.ID, "hata", aerr)
+				writeJSONError(w, http.StatusServiceUnavailable, "port_unavailable",
+					"su anda bos genel port yok; biraz sonra yeniden deneyin")
+				return
+			}
+			t.PublicPort, t.PublicIP = a.Port, a.Key
+		}
+		s.fillPublicHost(&t)
+	}
+
 	// Ad baglama basarisiz olursa (ayni anda baska biri adi aldiysa, DB hatasi)
 	// tunel geri alinir; istemci yaniti aldiginda yarim kalmis tunel kalmaz.
 	switch {
@@ -1262,6 +1422,7 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		picked.TunnelID = t.ID
+		s.decorateHostname(&picked)
 		t.Hostnames = []store.Hostname{picked}
 	case autoFQDN != "":
 		h, err := s.Store.AddHostnameWithProject(r.Context(), tenantID, t.ID, autoFQDN, store.HostTypeScoped, projID)
@@ -1287,6 +1448,7 @@ func (s *Server) createTunnel(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
+		s.decorateHostname(&h)
 		t.Hostnames = []store.Hostname{h}
 		s.autoScanHostname(r.Context(), autoFQDN)
 	}
@@ -1342,6 +1504,7 @@ func (s *Server) getTunnel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	s.decorateHostnames(t.Hostnames)
 	s.fillPublicHost(&t)
 	writeJSON(w, http.StatusOK, t)
 }
@@ -2000,7 +2163,7 @@ func (s *Server) pushClientConfig(clientID string) {
 		}
 		byTunnel := make(map[string][]string, len(tunnels))
 		for _, n := range names {
-			byTunnel[n.TunnelID] = append(byTunnel[n.TunnelID], n.FQDN)
+			byTunnel[n.TunnelID] = append(byTunnel[n.TunnelID], s.publicFQDN(n.FQDN))
 		}
 		specs := make([]protocol.TunnelSpec, 0, len(tunnels))
 		for _, t := range tunnels {

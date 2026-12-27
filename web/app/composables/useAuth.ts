@@ -51,6 +51,8 @@ const githubEnabled = ref(false)
 const googleEnabled = ref(false)
 // Sunucunun platform domaini (auth/config); rezerve-port adresi icin.
 const platformDomain = ref('')
+// Kiraci icerik alani (ZORVEN_TUNNEL_DOMAIN); bos = kapali (yeni tunel adlari platform alaninda).
+const tunnelDomain = ref('')
 const ready = ref(false)
 // Giriste sifre dogru ama 2FA gerekiyorsa true: arayuz ikinci adim ekranini gosterir.
 const needs2FA = ref(false)
@@ -179,10 +181,11 @@ export function useAuth() {
     if (initPromise) return initPromise
     initPromise = (async () => {
       try {
-        const c = await $fetch<{ github_enabled: boolean, google_enabled?: boolean, platform_domain?: string }>('/api/v1/auth/config')
+        const c = await $fetch<{ github_enabled: boolean, google_enabled?: boolean, platform_domain?: string, tunnel_domain?: string }>('/api/v1/auth/config')
         githubEnabled.value = !!c.github_enabled
         googleEnabled.value = !!c.google_enabled
         platformDomain.value = c.platform_domain || ''
+        tunnelDomain.value = c.tunnel_domain || ''
       } catch {
         // Config alınamazsa buton gizli kalır
       }
@@ -505,6 +508,7 @@ export function useAuth() {
     userLogin: readonly(userLogin),
     githubEnabled: readonly(githubEnabled),
     platformDomain: readonly(platformDomain),
+    tunnelDomain: readonly(tunnelDomain),
     googleEnabled: readonly(googleEnabled),
     ready: readonly(ready),
     sessionError: readonly(sessionError),

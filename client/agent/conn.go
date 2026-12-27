@@ -386,6 +386,9 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	backoff := backoffMin
 	var conflictSince time.Time
+	// restartUntil: sunucu baglantiyi duzgun kapattiysa (yeniden basliyor) bu ana kadar yeniden denemeler ussel
+	// geri cekilme yerine kisa, jitter'li araliklarla yapilir (bkz. restartRetryWait).
+	var restartUntil time.Time
 
 	for {
 		started := time.Now()
@@ -413,6 +416,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		// takilirdi (backoff hic dusmuyordu).
 		if backoffShouldReset(time.Since(started)) {
 			backoff = backoffMin
+			restartUntil = time.Time{} // sunucu geri geldi ve baglanti tuttu: yeniden baslatma penceresi kapandi
 		}
 
 		if ctx.Err() != nil {
@@ -441,6 +445,14 @@ func (a *Agent) Run(ctx context.Context) error {
 			// sunucu henuz ayakta degilse normal ussel geri cekilme devreye girer.
 			backoff = backoffMin
 			wait = serverRestartWait()
+			restartUntil = time.Now().Add(restartWindow)
+		} else if remaining := time.Until(restartUntil); remaining > 0 && restartRetryable(err) {
+			// Sunucu az once duzgun kapandi ve henuz geri gelmedi. Ussel geri cekilme (1, 2, 4 ... 60 sn) burada
+			// zarar verir: sunucu ornegin 40. saniyede hazir oldugunda ajan bir sonraki denemesini 60. saniyede
+			// yapar ve tuneller sunucu hazir oldugu halde onlarca saniye daha 502 doner (2026-12-23 dagitiminda
+			// ajanlar sunucu hazir olduktan 8 ile 63 sn sonra baglandi). Pencere boyunca kisa araliklarla denenir.
+			backoff = backoffMin
+			wait = restartRetryWait(restartWindow - remaining)
 		}
 
 		reconnectMsg := fmt.Sprintf("bağlantı koptu, %s sonra yeniden denenecek", wait.Round(time.Second))
@@ -519,6 +531,25 @@ var errServerClosing = errors.New("sunucu baglantiyi duzgun kapatti (yeniden bas
 // arasi duzgun dagilimli (thundering herd onlemi).
 func serverRestartWait() time.Duration {
 	return time.Second + time.Duration(rand.Int64N(int64(2*time.Second)))
+}
+
+// restartWindow, sunucu duzgun kapandiktan sonra "yeniden basliyor" sayildigi sure. Sunucu bu surede gelmezse
+// (bakim uzadi, sunucu kapali kaldi) normal ussel geri cekilmeye donulur.
+const restartWindow = 3 * time.Minute
+
+// restartRetryable, yeniden baslatma penceresinde kisa aralikla denenecek hata mi. Sunucunun bilerek verdigi
+// yanitlar (hiz siniri 429, ayni anahtar baska yerde bagli 409) burada da kendi kurallarina uyar.
+func restartRetryable(err error) bool {
+	return err != nil && !errors.Is(err, errTooManyAttempts) && !errors.Is(err, ErrAlreadyConnected)
+}
+
+// restartRetryWait, yeniden baslatma penceresindeki bekleme: ilk dakika 2-4 sn, sonrasinda 5-10 sn. Jitter, ayni
+// anda kopan ajanlarin sunucu hazir oldugu anda tek bir saniyeye yigilmasini dagitir.
+func restartRetryWait(elapsed time.Duration) time.Duration {
+	if elapsed < time.Minute {
+		return 2*time.Second + time.Duration(rand.Int64N(int64(2*time.Second)))
+	}
+	return 5*time.Second + time.Duration(rand.Int64N(int64(5*time.Second)))
 }
 
 // errTooManyAttempts, sunucunun kimlik dogrulama hiz siniri (429): kalici

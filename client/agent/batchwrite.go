@@ -41,6 +41,16 @@ import (
 // mesaj sahibi yazici olursa yalniz acil mesajlari yazar: okuma dongusu buyuk
 // bir veri partisinin ag yazimini beklemez.
 //
+// Etkilesimli sinif (ekran kareleri): toplu veri (tunel govdeleri, dosya aktarimi)
+// ayni baglantiyi paylasir. Eskiden ekran karesi de normal kuyruga girer, onundeki
+// megabaytlarca govde cercevesinin yazilmasini beklerdi: uzak masaustu acikken bir
+// indirme baslayinca goruntu donardi. Etkilesimli mesajlar normal mesajlarin ONUNE
+// gecer (kendi aralarinda sira korunur); aclik olmasin diye her partide en az bir
+// normal mesaj da yazilir. Etkilesimli trafik varken (son batchInteractiveWindow
+// icinde) parti basina normal veri batchInteractiveBytes ile sinirlanir: tek bir
+// buyuk toplu parti dar hatta bir saniyeden uzun surer ve sonraki kareyi bekletirdi.
+// Ekran kareleri ile kontrol/govde mesajlari arasinda sira bagi yoktur.
+//
 // Geri basinc: normal kuyruk bayt ile sinirlidir (batchQueueMaxBytes); dolunca
 // gonderen yer acilana kadar bekler. Her gonderen zaten kendi mesaji yazilana
 // kadar bekledigi icin (eskisi gibi) kuyruk, eszamanli gonderen sayisiyla da
@@ -60,6 +70,10 @@ const (
 	// corkFlushTimeout, bir partinin aga yazilma zaman asimi (eski en uzun
 	// mesaj zaman asimiyla ayni).
 	corkFlushTimeout = 30 * time.Second
+	// batchInteractiveWindow: son etkilesimli mesajdan sonra bu sure boyunca toplu
+	// partiler kucuk tutulur. batchInteractiveBytes: o sirada parti basina normal veri.
+	batchInteractiveWindow = 2 * time.Second
+	batchInteractiveBytes  = 64 << 10
 )
 
 // errWriterLead, bekleyen gonderene "yazici artik sensin" der (ic isaret).
@@ -73,6 +87,7 @@ type wmsg struct {
 	data    []byte
 	timeout time.Duration
 	urgent  bool
+	inter   bool       // etkilesimli sinif (ekran karesi)
 	res     chan error // tamponlu(1): tam olarak bir deger alir
 }
 
@@ -85,6 +100,8 @@ type batchWriter struct {
 	mu      sync.Mutex
 	space   *sync.Cond
 	urgent  []*wmsg
+	inter   []*wmsg // etkilesimli (ekran kareleri): normalin onunde, kendi icinde sirali
+	interAt time.Time
 	normal  []*wmsg
 	queued  int // normal kuyruktaki bayt
 	writing bool
@@ -101,13 +118,23 @@ func newBatchWriter(conn *websocket.Conn, cork *corkConn) *batchWriter {
 // bekler. ctx yalniz baslangicta denetlenir: kuyruga girmis mesaj iptalle
 // geri alinmaz (yarim cerceve yazimi baglantiyi bozardi; bkz. connWriteCtx).
 func (w *batchWriter) write(ctx context.Context, typ websocket.MessageType, data []byte, timeout time.Duration, urgent bool) error {
+	return w.enqueue(ctx, &wmsg{typ: typ, data: data, timeout: timeout, urgent: urgent, res: make(chan error, 1)})
+}
+
+// writeInteractive, mesaji etkilesimli sinifta yazar (ekran kareleri): toplu verinin
+// onune gecer, kuyruk bayt sinirini beklemez. Gonderen yine kendi mesaji yazilana
+// kadar bekler; bu yuzden etkilesimli kuyruk gonderen sayisiyla sinirlidir.
+func (w *batchWriter) writeInteractive(ctx context.Context, typ websocket.MessageType, data []byte, timeout time.Duration) error {
+	return w.enqueue(ctx, &wmsg{typ: typ, data: data, timeout: timeout, inter: true, res: make(chan error, 1)})
+}
+
+func (w *batchWriter) enqueue(ctx context.Context, m *wmsg) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	m := &wmsg{typ: typ, data: data, timeout: timeout, urgent: urgent, res: make(chan error, 1)}
 	w.mu.Lock()
-	if !urgent {
-		for w.err == nil && w.queued > 0 && w.queued+len(data) > batchQueueMaxBytes {
+	if !m.urgent && !m.inter {
+		for w.err == nil && w.queued > 0 && w.queued+len(m.data) > batchQueueMaxBytes {
 			w.space.Wait()
 		}
 	}
@@ -116,11 +143,15 @@ func (w *batchWriter) write(ctx context.Context, typ websocket.MessageType, data
 		w.mu.Unlock()
 		return err
 	}
-	if urgent {
+	switch {
+	case m.urgent:
 		w.urgent = append(w.urgent, m)
-	} else {
+	case m.inter:
+		w.inter = append(w.inter, m)
+		w.interAt = time.Now()
+	default:
 		w.normal = append(w.normal, m)
-		w.queued += len(data)
+		w.queued += len(m.data)
 	}
 	if w.writing {
 		w.mu.Unlock()
@@ -211,12 +242,17 @@ func (w *batchWriter) failQueuedLocked(own *wmsg, err error) {
 			m.res <- err
 		}
 	}
+	for _, m := range w.inter {
+		if m != own {
+			m.res <- err
+		}
+	}
 	for _, m := range w.normal {
 		if m != own {
 			m.res <- err
 		}
 	}
-	w.urgent, w.normal, w.queued = nil, nil, 0
+	w.urgent, w.inter, w.normal, w.queued = nil, nil, nil, 0
 	w.writing = false
 	w.space.Broadcast()
 }
@@ -225,6 +261,9 @@ func (w *batchWriter) headLocked() *wmsg {
 	if len(w.urgent) > 0 {
 		return w.urgent[0]
 	}
+	if len(w.inter) > 0 {
+		return w.inter[0]
+	}
 	if len(w.normal) > 0 {
 		return w.normal[0]
 	}
@@ -232,15 +271,24 @@ func (w *batchWriter) headLocked() *wmsg {
 }
 
 // takeLocked, bir parti cikarir: once tum acil mesajlar, sonra (urgentOnly
-// degilse ya da acil yoksa) batchMaxBytes'a kadar normal mesajlar (en az bir).
+// degilse ya da acil yoksa) tum etkilesimli mesajlar, sonra normal mesajlar (en az
+// bir; etkilesimli trafik yokken batchMaxBytes'a, varken batchInteractiveBytes'a kadar).
 func (w *batchWriter) takeLocked(urgentOnly bool) []*wmsg {
 	batch := w.urgent
 	w.urgent = nil
 	if urgentOnly && len(batch) > 0 {
 		return batch
 	}
+	limit := batchMaxBytes
+	if len(w.inter) > 0 || (!w.interAt.IsZero() && time.Since(w.interAt) < batchInteractiveWindow) {
+		limit = batchInteractiveBytes
+	}
+	if len(w.inter) > 0 {
+		batch = append(batch, w.inter...)
+		w.inter = nil
+	}
 	n, size := 0, 0
-	for n < len(w.normal) && (n == 0 || size+len(w.normal[n].data) <= batchMaxBytes) {
+	for n < len(w.normal) && (n == 0 || size+len(w.normal[n].data) <= limit) {
 		size += len(w.normal[n].data)
 		n++
 	}
@@ -392,6 +440,8 @@ func (a *Agent) dialHTTPClient(slot *corkSlot) *http.Client {
 		if err != nil {
 			return nil, err
 		}
+		// Sunucu baglantisi: gonderilmemis veriyi sinirla (bkz. sendbacklog_unix.go).
+		limitSendBacklog(c)
 		cc := &corkConn{Conn: c}
 		slot.mu.Lock()
 		slot.c = cc

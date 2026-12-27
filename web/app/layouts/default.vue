@@ -50,33 +50,36 @@ onMounted(() => {
 })
 
 const nav = computed(() => {
-  const items = [
+  // Menu urun alanlarina gore gruplanir (Tunel / Erisim); hicbir alana ait olmayanlar "Platform" altinda.
+  // Adresler degismedi, yalniz sira ve baslik.
+  type NavItem = { to: string, label: string, icon: string, group?: 'tunnel' | 'access' | 'platform' }
+  const items: NavItem[] = [
     { to: '/',         label: t('nav.overview'), icon: 'lucide:layout-dashboard' },
-    { to: '/tunnels',  label: t('nav.tunnels'),  icon: 'lucide:route' },
-    { to: '/domains',  label: t('nav.domains'),  icon: 'lucide:globe' },
-    { to: '/clients',  label: t('nav.clients'),  icon: 'lucide:monitor-smartphone' },
-    { to: '/tokens',   label: t('nav.security'), icon: 'lucide:shield-check' },
-    { to: '/policies', label: t('nav.policies'), icon: 'lucide:shield-half' },
-    { to: '/network',  label: t('nav.network'),  icon: 'lucide:network' },
-    { to: '/shares',   label: t('nav.shares'),   icon: 'lucide:share-2' },
-    { to: '/secrets',  label: t('nav.secrets'),  icon: 'lucide:key-round' },
-    { to: '/captcha',  label: t('captcha.nav'),  icon: 'lucide:bot' },
-    { to: '/organization', label: t('nav.organization'), icon: 'lucide:building-2' },
-    { to: '/team',     label: t('nav.team'),     icon: 'lucide:users' },
-    { to: '/requests', label: t('nav.logs'),     icon: 'lucide:list' },
-    { to: '/mail',     label: t('nav.mail'),     icon: 'lucide:mail' },
+    { to: '/tunnels',  label: t('nav.tunnels'),  icon: 'lucide:route', group: 'tunnel' },
+    { to: '/domains',  label: t('nav.domains'),  icon: 'lucide:globe', group: 'tunnel' },
+    { to: '/requests', label: t('nav.logs'),     icon: 'lucide:list', group: 'tunnel' },
+    { to: '/captcha',  label: t('captcha.nav'),  icon: 'lucide:bot', group: 'tunnel' },
+    { to: '/clients',  label: t('nav.clients'),  icon: 'lucide:monitor-smartphone', group: 'access' },
+    { to: '/network',  label: t('nav.network'),  icon: 'lucide:network', group: 'access' },
+    { to: '/shares',   label: t('nav.shares'),   icon: 'lucide:share-2', group: 'access' },
+    { to: '/policies', label: t('nav.policies'), icon: 'lucide:shield-half', group: 'access' },
+    { to: '/tokens',   label: t('nav.security'), icon: 'lucide:shield-check', group: 'platform' },
+    { to: '/secrets',  label: t('nav.secrets'),  icon: 'lucide:key-round', group: 'platform' },
+    { to: '/organization', label: t('nav.organization'), icon: 'lucide:building-2', group: 'platform' },
+    { to: '/team',     label: t('nav.team'),     icon: 'lucide:users', group: 'platform' },
+    { to: '/mail',     label: t('nav.mail'),     icon: 'lucide:mail', group: 'platform' },
   ]
   // Profil her oturum acmis kullanicida gorunur (sayfa, e-posta/sifre disi
   // hesaplar icin uygun bir mesaj gosterir). 2FA yalnizca Better Auth'ta anlamli.
   if (authed.value) {
-    items.push({ to: '/profile', label: t('nav.profile'), icon: 'lucide:user-round' })
+    items.push({ to: '/profile', label: t('nav.profile'), icon: 'lucide:user-round', group: 'platform' })
   }
   if (method.value === 'better-auth') {
-    items.push({ to: '/security', label: t('nav.accountSecurity'), icon: 'lucide:shield-check' })
+    items.push({ to: '/security', label: t('nav.accountSecurity'), icon: 'lucide:shield-check', group: 'platform' })
   }
   if (platformAdmin.value) {
-    items.push({ to: '/platform', label: t('nav.platform'), icon: 'lucide:server' })
-    items.push({ to: '/platform-updates', label: t('nav.updates'), icon: 'lucide:megaphone' })
+    items.push({ to: '/platform', label: t('nav.platform'), icon: 'lucide:server', group: 'platform' })
+    items.push({ to: '/platform-updates', label: t('nav.updates'), icon: 'lucide:megaphone', group: 'platform' })
   }
   return items
 })
@@ -357,9 +360,9 @@ watch(authed, (isAuth) => {
       </div>
 
       <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 py-3 no-scrollbar" :aria-label="t('shell.mainNav')">
+        <template v-for="(item, i) in nav" :key="item.to">
+        <p v-if="item.group && item.group !== nav[i - 1]?.group" class="label-sys px-2.5 pb-1 pt-4 text-[10px] text-fg-subtle" :data-testid="`nav-group-${item.group}`">{{ t(`shell.group.${item.group}`) }}</p>
         <NuxtLink
-          v-for="item in nav"
-          :key="item.to"
           :to="item.to"
           class="chip flex w-full cursor-pointer items-center gap-2.5 border border-transparent
                  px-2.5 py-2 text-[13px] font-medium text-fg-muted hover:bg-surface hover:text-fg transition-all"
@@ -369,6 +372,7 @@ watch(authed, (isAuth) => {
           <Icon :name="item.icon" class="size-4 shrink-0" aria-hidden="true" />
           <span class="truncate">{{ item.label }}</span>
         </NuxtLink>
+        </template>
       </nav>
     </aside>
 

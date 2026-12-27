@@ -59,7 +59,7 @@ func (c Config) screenOff() bool   { return !c.EnableScreen || c.NoScreen }
 
 // Tunnel, açılan bir tünelin herkese açık adresleri.
 type Tunnel struct {
-	URLs   []string // "https://api--org.zorven.app" gibi
+	URLs   []string // "https://api--org.zorven.dev" gibi
 	Target string
 }
 

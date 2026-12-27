@@ -69,6 +69,9 @@ export interface ScreenCaps {
   displays?: number
   /** Su an yayinlanan monitorun indeksi (0 tabanli); displays ile birlikte gelir. */
   display?: number
+  /** Secili monitorun gercek piksel boyutu (yeni ajan bildirir); eski ajanda undefined. */
+  screenW?: number
+  screenH?: number
 }
 
 /** Bilet yanitindaki plan sinirlari (WS acilmadan once bildirilir). */

@@ -201,6 +201,22 @@ func ValidateDomain(fqdn, platformDomain string) error {
 	return nil
 }
 
+// ValidateDomainMulti, ValidateDomain'e ek olarak verilen diger platform alan adlarini (ornegin kiraci icerik
+// alani, ZORVEN_TUNNEL_DOMAIN) ve alt adlarini da ozel alan adi olarak reddeder.
+func ValidateDomainMulti(fqdn, platformDomain string, more ...string) error {
+	if err := ValidateDomain(fqdn, platformDomain); err != nil {
+		return err
+	}
+	f := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(fqdn), "."))
+	for _, d := range more {
+		d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), "."))
+		if d != "" && (f == d || strings.HasSuffix(f, "."+d)) {
+			return ErrPlatformSubdomain
+		}
+	}
+	return nil
+}
+
 // VerifyCustomDomain, alan adinin platforma ait olup olmadigini CNAME veya TXT ile test eder.
 func VerifyCustomDomain(ctx context.Context, fqdn, verifyToken, platformDomain string, verifier DNSVerifier) error {
 	fqdn = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(fqdn), "."))

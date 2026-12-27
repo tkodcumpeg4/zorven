@@ -192,7 +192,7 @@ onMounted(loadProjects)
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-5">
+  <div class="zv-page zv-page-md space-y-6">
     <div>
       <h1 class="flex items-center gap-2 text-xl font-semibold text-fg">
         <Icon name="lucide:building-2" class="size-5 text-accent" />

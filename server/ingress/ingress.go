@@ -24,6 +24,7 @@ import (
 	"github.com/tkodcumpeg4/zorven/server/ratelimit"
 	"github.com/tkodcumpeg4/zorven/server/reqlog"
 	"github.com/tkodcumpeg4/zorven/server/store"
+	"github.com/tkodcumpeg4/zorven/server/tenanthost"
 	"github.com/tkodcumpeg4/zorven/server/tunnel"
 	"github.com/tkodcumpeg4/zorven/server/visitorauth"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
@@ -170,6 +171,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if t, found := h.Router.LookupPath(r.Host, r.URL.Path); found && t.Door == nil {
 			h.logReject(t, r, http.StatusMisdirectedRequest, RejectMisdirected, started)
 		}
+		return
+	}
+
+	// Platform alanindaki kiraci adi emekliye ayrildiysa (ZORVEN_TUNNEL_LEGACY_MODE): icerik sunulmaz;
+	// kalici yonlendirme (308: yontem ve govde korunur) ya da 404.
+	if act, primary := h.Router.Legacy(r.Host); act != tenanthost.LegacyServe {
+		h.serveLegacyHost(w, r, act, primary)
 		return
 	}
 
@@ -526,7 +534,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request, sess *tunnel.Ses
 			ID:         zReqID,
 			TunnelID:   tunnelID,
 			TenantID:   tenantID,
-			Hostname:   normalizeHost(r.Host),
+			Hostname:   h.canonHost(r.Host),
 			ClientIP:   clientIP(r),
 			TS:         time.Now().UTC(),
 			Method:     r.Method,
@@ -540,7 +548,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request, sess *tunnel.Ses
 	}
 
 	// Yanit durumunu ve boyutunu yakalayabilmek icin ResponseWriter'i sar.
-	rec := &recorder{ResponseWriter: w, status: http.StatusOK, zid: zReqID, fwdID: fwdReqID}
+	rec := &recorder{ResponseWriter: w, status: http.StatusOK, zid: zReqID, fwdID: fwdReqID, client: sess.ClientID}
 	rec.in = countUnknownLenBody(r)
 	var targetWriter http.ResponseWriter = rec
 	if runtimeState != nil && runtimeState.GetLimiter() != nil {
@@ -709,7 +717,7 @@ func (h *Handler) writeResponse(ctx context.Context, w http.ResponseWriter, rc *
 			if lk == "set-cookie" {
 				// O7: tunel backend'i platform ust alanina (or. Domain=zorven.app)
 				// cerez yazamaz; Domain niteligi silinir, cerez host-only olur.
-				v = sanitizeSetCookie(v, h.PlatformDomain)
+				v = sanitizeSetCookie(v, h.PlatformDomain, h.contentDomain())
 			}
 			dst.Add(k, v)
 		}
@@ -839,9 +847,14 @@ func (h *Handler) clientCertOK(r *http.Request, tunnelID string) bool {
 // altindaki kardes hostlara (diger kiracilar, panel) tasan cerez yazamaz;
 // cerez yalnizca kendi hostuna (host-only) yazilir. Kiracinin kendi custom
 // domaini veya kendi tam hostu icin Domain korunur.
-func sanitizeSetCookie(v, platformDomain string) string {
-	pd := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(platformDomain), "."))
-	if pd == "" || !strings.Contains(strings.ToLower(v), "domain") {
+func sanitizeSetCookie(v, platformDomain string, more ...string) string {
+	pds := make([]string, 0, 1+len(more))
+	for _, d := range append([]string{platformDomain}, more...) {
+		if d = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(d), ".")); d != "" {
+			pds = append(pds, d)
+		}
+	}
+	if len(pds) == 0 || !strings.Contains(strings.ToLower(v), "domain") {
 		return v
 	}
 	parts := strings.Split(v, ";")
@@ -851,7 +864,13 @@ func sanitizeSetCookie(v, platformDomain string) string {
 		k, val, _ := strings.Cut(p, "=")
 		if strings.EqualFold(strings.TrimSpace(k), "domain") {
 			d := strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(val), "."), "."))
-			if d == "" || d == pd || strings.HasSuffix(pd, "."+d) {
+			drop := d == ""
+			for _, pd := range pds {
+				if d == pd || strings.HasSuffix(pd, "."+d) {
+					drop = true
+				}
+			}
+			if drop {
 				changed = true
 				continue
 			}
@@ -862,6 +881,32 @@ func sanitizeSetCookie(v, platformDomain string) string {
 		return v
 	}
 	return strings.Join(out, ";")
+}
+
+// canonHost, istek host'unun depodaki (platform alani) adi: istek gunlukleri ve yakalamalar iki alan adinda
+// da AYNI hostname ile yazilir (tunel basina metrik/arama tek anahtarda toplanir).
+func (h *Handler) canonHost(host string) string {
+	if h.Router == nil {
+		return normalizeHost(host)
+	}
+	return h.Router.CanonHost(host)
+}
+
+// hostsPrimary, saklanan adin kullaniciya gosterilecek birincil adresi (kapaliyken adin kendisi).
+func (h *Handler) hostsPrimary(fqdn string) string {
+	if h.Router == nil {
+		return fqdn
+	}
+	return h.Router.Hosts.PrimaryOnly(fqdn)
+}
+
+// contentDomain, kiraci icerik alan adi (ZORVEN_TUNNEL_DOMAIN; kapaliysa ""). Tunel arkasindaki servis bu
+// alan adini Domain= ile cereze yazamaz (kardes kiraci adlarina tasmasin).
+func (h *Handler) contentDomain() string {
+	if h.Router == nil {
+		return ""
+	}
+	return h.Router.Hosts.Content()
 }
 
 // forwardHeaders, hop-by-hop basliklari atar ve X-Forwarded-* ekler.
@@ -961,6 +1006,9 @@ type recorder struct {
 	stamped    bool
 	// worker: istegi bir ek katman (worker) karsiladiysa adi (istek gunlugu Entry.Worker).
 	worker string
+	// client: istegi karsilayan istemci (birincil ya da replika; istek gunlugu Entry.ClientID). Bos = istemciye
+	// gitmedi ya da bilinmiyor.
+	client string
 }
 
 // countingBody, istek govdesinden ajana/dugume gercekten okunan baytlari sayar.
@@ -1046,7 +1094,8 @@ func (h *Handler) recordWithID(tunnelID, tenantID string, _ bool, r *http.Reques
 		ID:         id,
 		TunnelID:   tunnelID,
 		TenantID:   tenantID,
-		Hostname:   normalizeHost(r.Host),
+		Hostname:   h.canonHost(r.Host),
+		ViaContent: h.Router != nil && h.Router.ViaContent(r.Host),
 		ClientIP:   clientIP(r),
 		Method:     r.Method,
 		Path:       r.URL.Path,
@@ -1055,6 +1104,7 @@ func (h *Handler) recordWithID(tunnelID, tenantID string, _ bool, r *http.Reques
 		BytesIn:    bytesIn,
 		BytesOut:   bytesOut,
 		Worker:     rec.worker,
+		ClientID:   rec.client,
 	})
 }
 

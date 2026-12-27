@@ -4,7 +4,7 @@
 Kullanim: (cd server && govulncheck -format json ./...) | python3 scripts/govulncheck-gate.py server
 
 Neden: govulncheck metin kipinde CAGRILAN her zafiyette cikis kodu 3 verir. Duzeltmesi henuz
-yayimlanmamis ve riski degerlendirilmis bir bulgu (GO-2026-6909) haftalik isi her hafta kirmizi
+yayimlanmamis ve riski degerlendirilmis bir bulgu haftalik isi her hafta kirmizi
 yapar, gercek yeni bulgular gurultude kaybolur. Bu kapi:
   - CAGRILAN (izde fonksiyon olan) ve istisna listesinde OLMAYAN bulguda cikis 1 (kirmizi);
   - istisnadaki bulguyu uyari olarak yazar; istisnanin duzeltmesi yayimlandiysa ::warning ile
@@ -17,8 +17,6 @@ import sys
 
 # id -> (cagrilsa da istisna mi, gerekce)
 KNOWN = {
-    "GO-2026-6909": (True, "crewjam/saml: duzeltme yayimlanmadi; panik korumasi + NameID dogrulamasi var, "
-                           "SSO yalniz Enterprise (docs/plans/runtime-acik-kalanlar-plani.md C1)"),
     "GO-2026-5932": (False, "x/crypto/openpgp: kodumuz cagirmiyor; kararli surum cikinca yukselt (C2)"),
 }
 

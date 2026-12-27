@@ -13,7 +13,8 @@ const stats = ref<AdminGlobalStats | null>(null)
 // Her sekme ayri sayfalayici (50/sayfa); sayfa numarasi URL'de (?tnpage, ?clpage, ?hnpage, ?abpage).
 const tenantsPager = usePagedList<TenantWithCounts>(p => api.pageAdminTenants(p), { queryKey: 'tnpage', immediate: false })
 const clientsPager = usePagedList<ClientWithTenant>(p => api.pageAdminClients(p), { queryKey: 'clpage', immediate: false })
-const hostnamesPager = usePagedList<HostnameWithTenant>(p => api.pageAdminHostnames(p), { queryKey: 'hnpage', immediate: false })
+const hostProto = ref('') // '' | http | tcp | udp
+const hostnamesPager = usePagedList<HostnameWithTenant, { proto: string }>((p, f) => api.pageAdminHostnames(p, f.proto), { queryKey: 'hnpage', immediate: false, filters: () => ({ proto: hostProto.value }) })
 const abusePager = usePagedList<AbuseReport>(p => api.pageAdminAbuseReports(p), { queryKey: 'abpage', immediate: false })
 const tenants = tenantsPager.items
 const clients = clientsPager.items
@@ -323,6 +324,14 @@ onMounted(() => {
 
     <!-- 3. Tüm Domainler Tablosu -->
     <PanelFrame v-if="activeTab === 'hostnames'" :label="t('platform.allHostnames')" :meta="`${hostnamesPager.total.value ?? hostnames.length}`">
+      <div class="flex flex-wrap gap-1.5 border-b border-line px-4 py-2.5" role="group" :aria-label="t('platform.colProto')">
+        <button
+          v-for="pr in ['', 'http', 'tcp', 'udp']" :key="pr" type="button" :aria-pressed="hostProto === pr" :data-testid="`host-proto-${pr || 'all'}`"
+          class="cursor-pointer rounded border px-2.5 py-1 font-mono text-xs transition-colors"
+          :class="hostProto === pr ? 'border-accent text-accent' : 'border-line text-fg-muted hover:text-fg'"
+          @click="hostProto = pr"
+        >{{ pr ? pr.toUpperCase() : t('platform.protoAll') }}</button>
+      </div>
       <p v-if="pending" class="px-4 py-6 text-sm text-fg-muted">{{ t('common.loading') }}</p>
       <div v-else class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -339,12 +348,16 @@ onMounted(() => {
           <tbody class="divide-y divide-line">
             <tr v-for="h in hostnames" :key="h.id" class="hover:bg-surface-2/40">
               <td class="px-4 py-2.5 font-mono text-xs">
-                <a :href="`https://${h.fqdn}`" target="_blank" rel="noopener noreferrer" class="font-medium text-fg hover:text-accent hover:underline">
+                <a v-if="h.fqdn && (h.proto ?? 'http') === 'http'" :href="`https://${h.fqdn}`" target="_blank" rel="noopener noreferrer" class="font-medium text-fg hover:text-accent hover:underline">
                   {{ h.fqdn }}
                 </a>
+                <span v-else-if="h.fqdn" class="font-medium text-fg">{{ h.fqdn }}</span>
+                <span v-if="h.public_port" class="block text-fg">{{ h.public_host }}:{{ h.public_port }}</span>
+                <span v-else-if="!h.fqdn" class="text-fg-subtle">{{ t('platform.noAddress') }}</span>
               </td>
               <td class="px-4 py-2.5">
-                <span class="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                <span class="mr-1 rounded border px-1.5 py-0.5 font-mono text-[10px]" :class="(h.proto ?? 'http') === 'http' ? 'border-line text-fg-muted' : 'border-accent/40 bg-accent/10 text-accent'">{{ (h.proto ?? 'http').toUpperCase() }}</span>
+                <span v-if="h.type !== 'tunnel'" class="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
                   {{ h.type }}
                 </span>
               </td>

@@ -5,6 +5,7 @@ import { STAGE_KEYS, effectiveQuality, findBottleneck, fmtMs, layerTargetFps } f
 import type { VideoInfo, VideoPref } from '~/lib/screenVideo'
 import { loadVideoPref, saveVideoPref } from '~/lib/screenVideo'
 import { clampFps, effectiveFpsLimit, fpsOptions } from '~/lib/screenFps'
+import { HIDDEN_DELAY_MS, HIDDEN_FPS, fitWidth } from '~/lib/screenFit'
 import { FileTransferError, MAX_FILE_BYTES } from '~/composables/useScreenFiles'
 import type { RemoteFile } from '~/composables/useScreenFiles'
 import { DeferredPaste, RECONNECT_MAX_ATTEMPTS, clipboardFits, collectPaste, isPasteCombo, pastedFileName, reconnectDelayMs, shouldAutoRetry } from '~/lib/screenClipboard'
@@ -103,6 +104,11 @@ let displayRestoreTried = false
 function selectDisplay(i: number) {
   if (!handle || i === caps.value.display || i < 0 || i >= caps.value.displays) return
   wantedDisplay.value = i
+  // Baska monitor baska boyutta olabilir: gercek boyut ve otomatik genislik yeniden ogrenilir.
+  nativeW.value = 0
+  nativeH.value = 0
+  nativeKnown = false
+  fitSent = 0
   handle.sendSettings({ display: i })
 }
 const showRemoteCursor = ref(true)
@@ -802,6 +808,67 @@ const nativeH = ref(0)
 const frameW = ref(0) // su an gelen karenin boyutu
 const frameH = ref(0)
 const selectedWidth = ref(0) // 0 => tam cozunurluk
+// Otomatik genislik (varsayilan): yayin, sahnenin fiziksel piksel genisligine uydurulur (bkz. lib/screenFit).
+// Kullanici menuden bir cozunurluk secince kapanir; "Otomatik" secilince yeniden acilir.
+const widthAuto = ref(true)
+// nativeKnown: gercek ekran boyutunu AJAN bildirdi (caps.screen_w/h). Aksi halde nativeW gorulen en genis karedir.
+let nativeKnown = false
+let fitSent = 0 // son istenen otomatik genislik (ayni deger yeniden istenmesin)
+let fitTimer: ReturnType<typeof setTimeout> | null = null
+function autoFitWidth(): number {
+  const css = stage.value?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0)
+  // Gercek boyutu ajan bildirdiyse onunla kirpilir. Bildirmediyse (eski ajan) KIRPILMAZ: o durumda bilinen
+  // "gercek boyut" o ana kadar gorulen en genis karedir (asagida onScreenSize) ve onunla kirpmak, kuculen
+  // yayinin bir daha buyuyememesi demekti. Ajan kaynaktan genis istek gelse de yukari olceklemez.
+  return fitWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, nativeKnown ? nativeW.value : 0)
+}
+/** Otomatik kipte, sahne boyutu degistiyse yeni genisligi ister (yalniz screen2: canli ayar). */
+function refitNow() {
+  fitTimer = null
+  if (!widthAuto.value || !isScreen2.value || !handle || !nativeW.value || hiddenThrottled) return
+  const w = autoFitWidth()
+  if (!w || w === fitSent) return
+  fitSent = w
+  handle.sendSettings({ max_width: w })
+}
+/** Yeniden boyutlandirma surerken degil, durulunca iste (her ara boyut tam kare demek). */
+function scheduleRefit() {
+  if (fitTimer) clearTimeout(fitTimer)
+  fitTimer = setTimeout(refitNow, 500)
+}
+// Kaynagin boyutu ve kip (screen2) ogrenilince ilk otomatik genisligi iste.
+watch([nativeW, isScreen2], scheduleRefit)
+/** Menu degeri: 0 = Otomatik, aksi halde secilen genislik. */
+const widthChoice = computed<number>({
+  get: () => (widthAuto.value ? 0 : selectedWidth.value),
+  set: (v) => {
+    widthAuto.value = !v
+    if (v) selectedWidth.value = v
+    else fitSent = 0
+  },
+})
+
+// Sekme gizliyken yayini kis: goruntu guncel kalir ama gosterilmeyen kareler hatti mesgul etmez.
+// Yalniz screen2 (izleyiciye ozel canli ayar). Sekme geri gelince secili kare hizina donulur.
+let hiddenThrottled = false
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null
+function onVisibilityChange() {
+  if (hiddenTimer) { clearTimeout(hiddenTimer); hiddenTimer = null }
+  if (document.visibilityState === 'hidden') {
+    hiddenTimer = setTimeout(() => {
+      hiddenTimer = null
+      if (document.visibilityState !== 'hidden' || !isScreen2.value || !handle || hiddenThrottled) return
+      hiddenThrottled = true
+      handle.sendSettings({ fps: HIDDEN_FPS })
+    }, HIDDEN_DELAY_MS)
+    return
+  }
+  if (hiddenThrottled) {
+    hiddenThrottled = false
+    handle?.sendSettings({ fps: selectedFps.value || 0 })
+    scheduleRefit()
+  }
+}
 const selectedFps = ref(30) // hedef kare hizi (varsayilan 30; 60 yalniz acikca secilir, ajan agda otomatik dusurur)
 // Kare hizi tavani: biletteki plan degeri (Team/Enterprise 60, digerleri 30) ile WS'teki
 // caps.max_fps'in (plan + ajan yetenegi; eski ajanda 30) asgarisi. Sunucu zaten zorlar;
@@ -1017,6 +1084,21 @@ const zoomStyle = computed(() => {
   return tr ? { transform: tr } : {}
 })
 const zoomPct = computed(() => Math.round(zoom.value.scale * 100))
+/**
+ * Tuvalin ekrandaki boyutu yayinin piksel boyutundan BAGIMSIZDIR: sahneye, gercek ekran genisligine ve
+ * yukseklik sinirina gore belirlenir; en-boy orani karenin oranidir. Eskiden tuval kendi piksel boyutunda
+ * gosteriliyordu: ajan tikaniklikta cozunurlugu dusurunce (ya da sunucu dusuk katmana gecince) goruntu ekranda
+ * kuculuyor, toparlaninca yeniden buyuyordu.
+ */
+const canvasStyle = computed(() => {
+  const base = zoomStyle.value
+  const w = nativeW.value
+  const fw = frameW.value
+  const fh = frameH.value
+  if (!isScreen2.value || !w || !fw || !fh) return base
+  const maxH = isFullscreen.value ? '100vh' : '80vh'
+  return { ...base, width: `min(100%, ${w}px, calc(${maxH} * ${(fw / fh).toFixed(5)}))`, height: 'auto', aspectRatio: `${fw} / ${fh}` }
+})
 const TOUCH_WHEEL_GAIN = 2 // parmak pikseli -> tekerlek birimi
 const touchGestures = new TouchGestures({ dragLock: () => touchLock.value })
 let touchTimer: ReturnType<typeof setTimeout> | null = null
@@ -1316,6 +1398,11 @@ async function open(maxWidth: number, auto = false) {
   codec.value = ''
   errorMsg.value = ''
   stats.value = null // yeni oturum: eski sayaclar yaniltmasin
+  fitSent = 0 // yeni oturum varsayilan genislikte baslar: otomatik genislik yeniden istenir
+  nativeW.value = 0 // yeni oturum (baska monitor olabilir): gercek boyut yeniden ogrenilir
+  nativeH.value = 0
+  nativeKnown = false
+  hiddenThrottled = false
   agentStats.value = null
   videoInfo.value = null
   inputStatus.value = null
@@ -1365,7 +1452,12 @@ async function open(maxWidth: number, auto = false) {
         }
       },
       onScreenSize: (w, h) => {
-        // Gercek ekran boyutu: kare boyutundan gelen tahmini EZER.
+        // Gercek ekran boyutu: kare boyutundan gelen tahmini EZER. screen2'de ajan gercek boyutu bildirmez;
+        // buraya yuksek katmanin KARE boyutu gelir ve o, istenen genislige / tikaniklikta dusen cozunurluge gore
+        // degisir. Bu yuzden screen2'de gorulen en genis kare "gercek boyut" sayilir (kuculen kare onu dusurmez):
+        // aksi halde cozunurluk menusu daralir, goruntu ekranda kuculur, otomatik genislik geri buyuyemezdi.
+        if (nativeKnown) return // ajan gercek boyutu bildirdi: kare boyutu onu degistirmez
+        if (isScreen2.value && nativeW.value && w < nativeW.value) return
         nativeW.value = w
         nativeH.value = h
       },
@@ -1378,6 +1470,12 @@ async function open(maxWidth: number, auto = false) {
         const displays = c.displays ?? 1
         caps.value = { cursor: c.cursor, clipboard: c.clipboard, files: c.files, clipboardImage: !!c.clipboardImage, displays, display: c.display ?? 0 }
         capsFps.value = c.maxFps
+        // Gercek ekran boyutu (yeni ajan): kare boyutundan tahmin yerine bu kullanilir.
+        if (c.screenW && c.screenH) {
+          nativeKnown = true
+          nativeW.value = c.screenW
+          nativeH.value = c.screenH
+        }
         // Yeniden baglanma: onceki monitor secimi korunur (her oturumda bir kez yeniden istenir).
         if (!displayRestoreTried) {
           displayRestoreTried = true
@@ -1420,7 +1518,7 @@ async function open(maxWidth: number, auto = false) {
         // Katmanli yayinda ayarlar izleyiciye ozeldir; baskasinin degisikligi menuyu degistirmez.
         if (viewerState.value) return
         // Eski yayin: baska izleyicinin degisikligi, menuler yayinin gercek ayarini gostersin.
-        if (s.fps) selectedFps.value = s.fps
+        if (s.fps && !hiddenThrottled) selectedFps.value = s.fps
         if (s.max_width) selectedWidth.value = s.max_width
         if (s.quality) qualityPreset.value = s.quality >= 70 ? 'high' : 'low'
       },
@@ -1460,10 +1558,12 @@ async function open(maxWidth: number, auto = false) {
 function onResolutionChange() {
   // screen2: yeniden baglanmadan canli ayar (istemci anahtar kare yollar).
   if (isScreen2.value && handle) {
-    handle.sendSettings({ fps: selectedFps.value || 0, max_width: selectedWidth.value || 0 })
+    const w = widthAuto.value ? autoFitWidth() : selectedWidth.value
+    if (widthAuto.value) fitSent = w
+    handle.sendSettings({ fps: selectedFps.value || 0, max_width: w || 0 })
     return
   }
-  void open(selectedWidth.value)
+  void open(widthAuto.value ? 0 : selectedWidth.value)
 }
 
 function onQualityChange() {
@@ -1482,6 +1582,7 @@ onMounted(async () => {
   // Sekme/pencere odagi kaybolunca basili modifier'lari birak (Alt+Tab).
   window.addEventListener('blur', releaseModifiers)
   document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   window.addEventListener('paste', onWindowPaste, true)
   window.addEventListener('online', onOnline)
   fullscreenSupported.value = !!document.fullscreenEnabled
@@ -1493,7 +1594,7 @@ onMounted(async () => {
   void loadClientInfo()
   await nextTick()
   if (typeof ResizeObserver !== 'undefined' && stage.value) {
-    resizeObs = new ResizeObserver(schedulePlaceCursor)
+    resizeObs = new ResizeObserver(() => { schedulePlaceCursor(); scheduleRefit() })
     resizeObs.observe(stage.value)
     if (canvas.value) resizeObs.observe(canvas.value)
   }
@@ -1506,6 +1607,9 @@ onUnmounted(() => {
   window.removeEventListener('keyup', onKeyUp, true)
   window.removeEventListener('blur', releaseModifiers)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  if (fitTimer) clearTimeout(fitTimer)
+  if (hiddenTimer) clearTimeout(hiddenTimer)
   window.removeEventListener('paste', onWindowPaste, true)
   window.removeEventListener('online', onOnline)
   unmounted = true
@@ -1624,11 +1728,13 @@ onUnmounted(() => {
           <span class="sr-only">{{ t('screen.resolution') }}</span>
           <Icon name="lucide:monitor" class="size-3.5 text-fg-subtle" aria-hidden="true" />
           <select
-            v-model.number="selectedWidth"
+            v-model.number="widthChoice"
             class="cursor-pointer rounded border border-line bg-bg px-2 py-1.5 font-mono text-[11px] text-fg-muted focus:border-accent"
             :title="`Uzak ekran ${nativeW}×${nativeH} (${ratioLabel}) — oran korunur`"
+            data-testid="screen-resolution"
             @change="onResolutionChange"
           >
+            <option v-if="isScreen2" :value="0">{{ t('screen.resolutionAuto') }}{{ frameW ? ` · ${frameW} × ${frameH}` : '' }}</option>
             <option v-for="o in options" :key="o.w" :value="o.w">
               {{ o.label }}
             </option>
@@ -2223,7 +2329,7 @@ onUnmounted(() => {
     >
       <img ref="img" hidden :style="zoomStyle" :alt="t('screen.remoteScreenAlt')" class="max-w-full object-contain" :class="isFullscreen ? 'max-h-screen' : 'max-h-[80vh]'" draggable="false">
       <video ref="video" hidden :style="zoomStyle" muted playsinline class="max-w-full object-contain" :class="isFullscreen ? 'max-h-screen' : 'max-h-[80vh]'" />
-      <canvas ref="canvas" hidden :style="zoomStyle" class="max-w-full object-contain" :class="isFullscreen ? 'max-h-screen' : 'max-h-[80vh]'" />
+      <canvas ref="canvas" hidden :style="canvasStyle" class="max-w-full object-contain" :class="isFullscreen ? 'max-h-screen' : 'max-h-[80vh]'" />
 
       <!-- Sahne notu: pano/dosya aktarimi ve yeniden baglanma durumu (tam ekranda da gorunur) -->
       <div

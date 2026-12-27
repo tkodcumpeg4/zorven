@@ -48,6 +48,27 @@ const brandReservedMsg = "bu ad marka korumasi nedeniyle ayrilmis (zorven / rpsh
 
 // --- hostnames -------------------------------------------------------------
 
+// decorateHostname, depodaki adin API gosterimine birincil/ikincil adresini ekler (ZORVEN_TUNNEL_DOMAIN;
+// kapaliyken hicbir sey yapmaz). Platform alani altinda olmayan (ozel alan adi) adlar degismez.
+func (s *Server) decorateHostname(h *store.Hostname) {
+	if !s.TenantHosts.Enabled() || h.FQDN == "" {
+		return
+	}
+	if p, also := s.TenantHosts.Display(h.FQDN); p != h.FQDN {
+		h.PrimaryFQDN, h.AlsoFQDN = p, also
+	}
+}
+
+// decorateHostnames, bir listedeki tum adlari yerinde donusturur.
+func (s *Server) decorateHostnames(list []store.Hostname) {
+	for i := range list {
+		s.decorateHostname(&list[i])
+	}
+}
+
+// publicFQDN, depodaki adin kullaniciya gosterilecek birincil adresi (kapaliyken adin kendisi).
+func (s *Server) publicFQDN(fqdn string) string { return s.TenantHosts.PrimaryOnly(fqdn) }
+
 func (s *Server) listHostnames(w http.ResponseWriter, r *http.Request) {
 	if !requireScope(w, r, ScopeHostnamesRead) {
 		return
@@ -76,6 +97,7 @@ func (s *Server) listHostnames(w http.ResponseWriter, r *http.Request) {
 		}
 		limit, cursor, _ := parsePage(r)
 		page, next, more := paginate(list, func(h store.Hostname) string { return h.ID }, limit, cursor)
+		s.decorateHostnames(page)
 		setPageHeaders(w, r, next, more)
 		writeJSON(w, http.StatusOK, page)
 		return
@@ -93,6 +115,7 @@ func (s *Server) listHostnames(w http.ResponseWriter, r *http.Request) {
 		list = []store.Hostname{}
 	}
 	setPageTotals(w, pg, len(list), total)
+	s.decorateHostnames(list)
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -214,6 +237,7 @@ func (s *Server) createHostname(w http.ResponseWriter, r *http.Request) {
 
 	s.tunnelsChanged()
 	s.autoScanHostname(r.Context(), fqdn)
+	s.decorateHostname(&h)
 	writeJSON(w, http.StatusCreated, h)
 }
 
@@ -331,7 +355,7 @@ func (s *Server) createCustomHostname(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fqdn := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(body.FQDN)), ".")
-	if err := domain.ValidateDomain(fqdn, s.PlatformDomain); err != nil {
+	if err := domain.ValidateDomainMulti(fqdn, s.PlatformDomain, s.TenantHosts.Content()); err != nil {
 		writeJSONError(w, http.StatusUnprocessableEntity, "invalid_domain", err.Error())
 		return
 	}
@@ -598,6 +622,7 @@ func (s *Server) withHostnames(r *http.Request, tenantID string, tunnels []store
 	}
 	for i := range tunnels {
 		tunnels[i].Hostnames = byTunnel[tunnels[i].ID]
+		s.decorateHostnames(tunnels[i].Hostnames)
 	}
 	return tunnels, nil
 }

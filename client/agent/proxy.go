@@ -349,6 +349,12 @@ func (cs *clientSession) sendBinary(ctx context.Context, b []byte) error {
 	return cs.writer().write(ctx, websocket.MessageBinary, b, 15*time.Second, false)
 }
 
+// sendScreenFrame, ekran karesini etkilesimli sinifta yollar: ayni baglantidaki toplu
+// verinin (tunel govdeleri, dosya aktarimi) onune gecer (bkz. batchwrite.go).
+func (cs *clientSession) sendScreenFrame(ctx context.Context, b []byte) error {
+	return cs.writer().writeInteractive(ctx, websocket.MessageBinary, b, 15*time.Second)
+}
+
 func (cs *clientSession) sendFrame(ctx context.Context, f protocol.BodyFrame) error {
 	return cs.writer().write(ctx, websocket.MessageBinary, f.Encode(), 30*time.Second, false)
 }

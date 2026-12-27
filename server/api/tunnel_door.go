@@ -82,7 +82,7 @@ func deriveDoorHost(hostnames []store.Hostname, tunnelID, platform string) strin
 func (s *Server) tunnelConnectAddress(tun store.Tunnel, hostnames []store.Hostname) string {
 	if tun.Exposure == store.ExposureSNI {
 		for _, h := range hostnames {
-			return h.FQDN + ":443"
+			return s.publicFQDN(h.FQDN) + ":443"
 		}
 		return ""
 	}
@@ -106,15 +106,18 @@ func (s *Server) doorView(r *http.Request, tenantID string, tun store.Tunnel, d 
 	if host == "" {
 		host = deriveDoorHost(hostnames, tun.ID, s.PlatformDomain)
 	}
-	url := ""
+	url, alsoHost := "", ""
 	if host != "" {
+		if p, also := s.TenantHosts.Display(host); p != host {
+			host, alsoHost = p, also
+		}
 		url = "https://" + host + "/"
 	}
 	available := true
 	if s.Entitlements != nil {
 		available = s.Entitlements.CheckFeature(r.Context(), tenantID, entitlements.FeatureWebDoor) == nil
 	}
-	return map[string]any{
+	out := map[string]any{
 		"tunnel_id":       tun.ID,
 		"enabled":         d.Enabled && available,
 		"plan_closed":     d.PlanClosed,
@@ -128,7 +131,11 @@ func (s *Server) doorView(r *http.Request, tenantID string, tun store.Tunnel, d 
 		"exposure":        tun.Exposure,
 		"access_mode":     pol.Mode,
 		"access_ready":    pol.Enabled && (pol.Mode == "basic" || pol.Mode == "oauth"),
-	}, nil
+	}
+	if alsoHost != "" {
+		out["also_host"] = alsoHost // ayni kapinin platform alanindaki adresi (ZORVEN_TUNNEL_DOMAIN acikken)
+	}
+	return out, nil
 }
 
 func (s *Server) getTunnelDoor(w http.ResponseWriter, r *http.Request) {

@@ -55,14 +55,14 @@ func (h *Handler) serveReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.AbuseReports == nil {
-		reportPage(w, http.StatusServiceUnavailable, "Bildirim şu an alınamıyor", "Lütfen daha sonra tekrar deneyin ya da abuse@"+h.PlatformDomain+" adresine yazın.")
+		reportPage(w, r, http.StatusServiceUnavailable, repUnavailable, "abuse@"+h.PlatformDomain)
 		return
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<10))
 	form, _ := url.ParseQuery(string(body))
 	// Bal kupu alani: insanlar gormez, botlar doldurur; doldurulmussa kaydetmeden tesekkur et.
 	if strings.TrimSpace(form.Get("website")) != "" {
-		reportPage(w, http.StatusOK, "Bildiriminiz alındı", "Teşekkürler. Bildiriminiz incelenecek.")
+		reportPage(w, r, http.StatusOK, repReceived, "")
 		return
 	}
 	cat := form.Get("category")
@@ -87,17 +87,17 @@ func (h *Handler) serveReport(w http.ResponseWriter, r *http.Request) {
 		MaxAge: 365 * 24 * 3600, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
 
 	ip := clientIP(r)
-	fqdn := normalizeHost(r.Host)
+	fqdn := h.canonHost(r.Host) // iki alan adindaki ayni ad ayni oznedir
 	ctx := r.Context()
 	now := time.Now()
 	byIP, byID, _, err := h.AbuseReports.AbuseReportCounts(ctx, now.Add(-time.Hour), ip, rid, fqdn)
 	if err == nil && (byIP >= reportPerHour || byID >= reportPerHour) {
 		h.Log.Warn("kotuye kullanim bildirimi hiz siniri", "ip", ip, "rid", rid, "fqdn", fqdn)
-		reportPage(w, http.StatusTooManyRequests, "Çok fazla bildirim", "Kısa sürede çok fazla bildirim gönderdiniz. Lütfen daha sonra tekrar deneyin.")
+		reportPage(w, r, http.StatusTooManyRequests, repTooMany, "")
 		return
 	}
 	if _, _, same, err := h.AbuseReports.AbuseReportCounts(ctx, now.Add(-reportSameHostSpan), ip, rid, fqdn); err == nil && same > 0 {
-		reportPage(w, http.StatusOK, "Bildiriminiz zaten alındı", "Bu adresi daha önce bildirdiniz; inceleniyor.")
+		reportPage(w, r, http.StatusOK, repDuplicate, "")
 		return
 	}
 
@@ -118,11 +118,11 @@ func (h *Handler) serveReport(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		h.Log.Error("kotuye kullanim bildirimi kaydedilemedi", "fqdn", fqdn, "hata", err)
-		reportPage(w, http.StatusInternalServerError, "Bildirim kaydedilemedi", "Lütfen daha sonra tekrar deneyin ya da abuse@"+h.PlatformDomain+" adresine yazın.")
+		reportPage(w, r, http.StatusInternalServerError, repFailed, "abuse@"+h.PlatformDomain)
 		return
 	}
 	h.Log.Warn("ziyaretci kotuye kullanim bildirimi", "id", rep.ID, "fqdn", fqdn, "kategori", cat, "ip", ip, "rid", rid)
-	reportPage(w, http.StatusOK, "Bildiriminiz alındı", "Teşekkürler. Bildiriminiz Zorven ekibi tarafından incelenecek.")
+	reportPage(w, r, http.StatusOK, repReceived, "")
 }
 
 func truncate(s string, n int) string {
@@ -132,14 +132,18 @@ func truncate(s string, n int) string {
 	return s
 }
 
-func reportPage(w http.ResponseWriter, code int, title, msg string) {
+// reportPage, bildirim sonucunu ziyaretcinin dilinde yazar. contact, iletideki %s yerine gecen e-posta adresidir.
+func reportPage(w http.ResponseWriter, r *http.Request, code int, t reportText, contact string) {
+	lang := visitorLang(r)
+	title, msg := t.title.in(lang), strings.Replace(t.msg.in(lang), "%s", contact, 1)
+	w.Header().Set("Vary", "Accept-Language")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.WriteHeader(code)
-	_, _ = io.WriteString(w, `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>`+html.EscapeString(title)+`</title>
+	_, _ = io.WriteString(w, `<!doctype html><html lang="`+lang+`"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>`+html.EscapeString(title)+`</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0A0A0A;color:#E5E5E5;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .card{max-width:440px;margin:24px;padding:28px;border:1px solid #262626;border-radius:16px;background:#141414}h1{font-size:19px;margin:0 0 8px}p{color:#A3A3A3;margin:0 0 18px}a{color:#4ADE80}</style></head>
-<body><div class="card"><h1>`+html.EscapeString(title)+`</h1><p>`+html.EscapeString(msg)+`</p><a href="/">Geri dön</a></div></body></html>`)
+<body><div class="card"><h1>`+html.EscapeString(title)+`</h1><p>`+html.EscapeString(msg)+`</p><a href="/">`+html.EscapeString(repBack.in(lang))+`</a></div></body></html>`)
 }

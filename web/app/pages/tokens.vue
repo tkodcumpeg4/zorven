@@ -312,7 +312,7 @@ function isExpired(expiresAt?: string | null) {
     <!-- Sayfa Başlığı ve Sekmeler -->
     <div class="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div>
-        <h1 class="text-xl font-bold text-fg sm:text-2xl flex items-center gap-2.5">
+        <h1 class="flex items-center gap-2.5 text-xl font-semibold tracking-tight text-fg">
           <Icon name="lucide:shield-check" class="size-6 text-accent" />
           {{ t('tokens.title') }}
         </h1>

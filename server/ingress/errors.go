@@ -24,8 +24,9 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg st
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Add("Vary", "Accept, Accept-Language")
 	w.WriteHeader(status)
-	w.Write([]byte(errorPage(status, code, msg)))
+	w.Write([]byte(errorPage(visitorLang(r), status, code, msg)))
 }
 
 // wantsJSON, Accept basliginda JSON'un HTML'den once gelip gelmedigine bakar.
@@ -46,9 +47,14 @@ func wantsJSON(r *http.Request) bool {
 
 // errorPage, dashboard ile ayni gorsel dile sahip minimal bir hata sayfasi.
 // Renkler web/app/assets/css/main.css token'lariyla ayni.
-func errorPage(status int, code, msg string) string {
+func errorPage(lang string, status int, code, msg string) string {
+	text, detail := errorTextFor(lang, code, msg)
+	if detail != "" {
+		detail = `
+    <p class="detail" lang="tr">` + html.EscapeString(detail) + `</p>`
+	}
 	return `<!doctype html>
-<html lang="tr">
+<html lang="` + lang + `">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -75,6 +81,7 @@ func errorPage(status int, code, msg string) string {
   }
   h1 { margin: 10px 0 6px; font-size: 22px; font-weight: 700; color: #fff; }
   p  { margin: 0; color: #A3A3A3; font-size: 14px; line-height: 1.55; }
+  .detail { margin-top: 10px; font: 12px/1.5 ui-monospace, monospace; color: #8A8A8A; overflow-wrap: anywhere; }
   .status {
     margin-top: 20px; padding-top: 16px; border-top: 1px solid #262626;
     font-family: ui-monospace, 'JetBrains Mono', monospace;
@@ -87,8 +94,8 @@ func errorPage(status int, code, msg string) string {
 <body>
   <div class="card">
     <p class="code" lang="en">` + html.EscapeString(code) + `</p>
-    <h1>` + http.StatusText(status) + `</h1>
-    <p>` + html.EscapeString(msg) + `</p>
+    <h1 lang="en">` + http.StatusText(status) + `</h1>
+    <p>` + html.EscapeString(text) + `</p>` + detail + `
     <div class="status"><span class="dot"></span>zorven tunnel</div>
   </div>
 </body>

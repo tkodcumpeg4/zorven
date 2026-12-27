@@ -20,6 +20,9 @@ func TestInstallScripts(t *testing.T) {
 	if recSh.Code != http.StatusOK {
 		t.Fatalf("install.sh beklenen durum 200, alinan %d", recSh.Code)
 	}
+	if recSh.Header().Get("X-Robots-Tag") != "noindex" {
+		t.Errorf("install.sh noindex tasimali (arama dizinine girmesin)")
+	}
 	bodySh := recSh.Body.String()
 	if !strings.Contains(bodySh, `INJECTED_TOKEN='zrv_live_abc123'`) {
 		t.Errorf("install.sh enjekte edilen token'i icermiyor:\n%s", bodySh[:200])

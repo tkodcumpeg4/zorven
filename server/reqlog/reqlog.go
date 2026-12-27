@@ -74,6 +74,12 @@ type Entry struct {
 	// worker'in adi; bos = istek tunele proxy'lendi ya da reddedildi. Worker yaniti
 	// normal bir yanittir (RejectReason bos), bu yuzden gecikme istatistiklerine katilir.
 	Worker string `json:"worker,omitempty"`
+	// ViaContent, istek kiraci adinin icerik alanindaki karsiligindan (ZORVEN_TUNNEL_DOMAIN) geldi mi.
+	// Yalniz ic olcum (platform alanindaki adlari emekliye ayirma karari); API/disa aktarimda gorunmez.
+	ViaContent bool `json:"-"`
+	// ClientID, istegi karsilayan istemci (birincil ya da replika); reddedilen istekte tunelin birincil
+	// istemcisi; istemciye gitmeyen yanitta bos. Yalniz platform trafik dokumu icin; API/disa aktarimda gorunmez.
+	ClientID string `json:"-"`
 }
 
 // MetricBucket, bir zaman dilimindeki (bucket) toplu istek metrikleri (FAZ 6.3).

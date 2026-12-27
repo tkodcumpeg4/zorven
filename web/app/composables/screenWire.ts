@@ -47,15 +47,26 @@ export function decodeClipboardImage(buf: ArrayBuffer): Blob | null {
 }
 
 /** caps mesajinin yeni alanlari; eski sunucu/ajanda alan yoktur. */
-export interface WireCapsExtra { clipboardImage: boolean, displays?: number, display?: number }
+export interface WireCapsExtra { clipboardImage: boolean, displays?: number, display?: number
+  /** Secili monitorun gercek piksel boyutu; eski ajanda undefined. */
+  screenW?: number
+  screenH?: number
+}
 
 /**
  * caps mesajindan monitor listesi + gorsel panosu alanlarini ayiklar.
  * displays yoksa (eski ajan/sunucu) undefined birakilir: panel 1 varsayar.
  * displays 1..32 disindaysa yok sayilir; display aralik disindaysa 0'a duser.
  */
-export function parseCapsExtra(msg: { clipboard_image?: unknown, displays?: unknown, display?: unknown }): WireCapsExtra {
+export function parseCapsExtra(msg: { clipboard_image?: unknown, displays?: unknown, display?: unknown, screen_w?: unknown, screen_h?: unknown }): WireCapsExtra {
   const out: WireCapsExtra = { clipboardImage: msg.clipboard_image === true }
+  // Secili monitorun gercek piksel boyutu (yeni ajan); ikisi de gecerli degilse yok sayilir.
+  const sw = msg.screen_w
+  const sh = msg.screen_h
+  if (typeof sw === 'number' && typeof sh === 'number' && Number.isInteger(sw) && Number.isInteger(sh) && sw > 0 && sh > 0 && sw <= 32768 && sh <= 32768) {
+    out.screenW = sw
+    out.screenH = sh
+  }
   const n = msg.displays
   if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 32) {
     out.displays = n

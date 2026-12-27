@@ -17,6 +17,7 @@ import (
 
 	"github.com/tkodcumpeg4/zorven/server/ratelimit"
 	"github.com/tkodcumpeg4/zorven/server/store"
+	"github.com/tkodcumpeg4/zorven/server/tenanthost"
 	"github.com/tkodcumpeg4/zorven/server/tunsec"
 )
 
@@ -94,6 +95,10 @@ type Router struct {
 	// SecurityGate, planin WAF block / Geo hakki var mi (Pro+). nil = kapi yok
 	// (open core): hicbir sey kisitlanmaz. main.go baslangicta ayarlar.
 	SecurityGate func(plan string) bool
+
+	// Hosts (ZORVEN_TUNNEL_DOMAIN): icerik alan adindaki tek etiketli adlari platform adina esler
+	// (bkz. tenanthost). nil = kapali (bugunku davranis). Kurulumda bir kez atanir, sonra degismez.
+	Hosts *tenanthost.Mapper
 
 	// OnReload (opsiyonel): her Reload denemesinin suresi ve sonucu (gozlemlenebilirlik
 	// ve yonlendirme goruntusu icin). main.go bir kez ayarlar; Reload'dan once atanmali.
@@ -556,6 +561,7 @@ func (r *Router) MTLSFor(host string) (*x509.CertPool, bool) {
 	h := normalizeHost(host)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	h = r.keyLocked(h)
 	if pool, ok := r.mtls[h]; ok {
 		return pool, true
 	}
@@ -566,6 +572,9 @@ func (r *Router) MTLSFor(host string) (*x509.CertPool, bool) {
 // icin tanimli yol kurallari (en uzun eslesen on-ek) denenir; hicbiri uymazsa
 // varsayilan route'a (Lookup) duser.
 func (r *Router) LookupPath(host, path string) (store.HostRoute, bool) {
+	if act, _ := r.Legacy(host); act != tenanthost.LegacyServe {
+		return store.HostRoute{}, false
+	}
 	if rule, ok := r.pathRuleFor(host, path); ok {
 		return rule.route, true
 	}
@@ -580,7 +589,7 @@ func (r *Router) pathRuleFor(host, path string) (pathRule, bool) {
 	cp := canonicalPath(path)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, pr := range r.paths[h] {
+	for _, pr := range r.paths[r.keyLocked(h)] {
 		if pathMatches(cp, pr.prefix) {
 			return pr, true
 		}
@@ -629,7 +638,7 @@ func (r *Router) trafficFor(host string) *trafficPolicy {
 	h := normalizeHost(host)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if tp, ok := r.traffic[h]; ok {
+	if tp, ok := r.traffic[r.keyLocked(h)]; ok {
 		return tp
 	}
 	return nil
@@ -646,7 +655,18 @@ func (r *Router) Lookup(host string) (store.HostRoute, bool) {
 	defer r.mu.RUnlock()
 
 	if rt, ok := r.byHost[h]; ok {
+		// Platform alanindaki kiraci adi emekliye ayrildiysa (ZORVEN_TUNNEL_LEGACY_MODE) bu ad cozulmez:
+		// HTTP isleyicisi yonlendirmeyi/404'u Legacy ile kendisi uretir, ham (SNI) baglanti kapanir.
+		if act, _ := r.legacyLocked(h, rt); act != tenanthost.LegacyServe {
+			return store.HostRoute{}, false
+		}
 		return rt, true
+	}
+	// Icerik alani (ZORVEN_TUNNEL_DOMAIN): <etiket>.<icerik> -> <etiket>.<platform> ayni rota.
+	if alt, ok := r.aliasLocked(h); ok {
+		if rt, found := r.byHost[alt]; found {
+			return rt, true
+		}
 	}
 
 	// Wildcard: DNS semantigi geregi "*.example.com" TAM OLARAK BIR etiket
@@ -658,6 +678,92 @@ func (r *Router) Lookup(host string) (store.HostRoute, bool) {
 		}
 	}
 	return store.HostRoute{}, false
+}
+
+// aliasLocked, h icerik alaninda tek etiketli rezerve olmayan bir adsa ve platform karsiligi bir rotaya
+// sahipse karsiligini doner. Cagiran r.mu'yu tutar.
+func (r *Router) aliasLocked(h string) (string, bool) {
+	if r.Hosts == nil {
+		return "", false
+	}
+	alt, ok := r.Hosts.ToPlatform(h)
+	if !ok {
+		return "", false
+	}
+	if _, found := r.byHost[alt]; found {
+		return alt, true
+	}
+	return "", false
+}
+
+// keyLocked, host'a bagli tablolarin (yol kurallari, trafik, mTLS, policy) anahtari: tam rota
+// varsa host'un kendisi, yoksa icerik alani esleme karsiligi. Cagiran r.mu'yu tutar.
+func (r *Router) keyLocked(h string) string {
+	if r.Hosts == nil {
+		return h
+	}
+	if _, ok := r.byHost[h]; ok {
+		return h
+	}
+	if alt, ok := r.aliasLocked(h); ok {
+		return alt
+	}
+	return h
+}
+
+// Legacy, host platform alanindaki bir kiraci adinin TAM karsiligiysa emeklilik kararini doner
+// (tenanthost.LegacyAction): LegacyServe disinda bir deger, bu adin platform alaninda artik sunulmadigini
+// soyler; primary yonlendirme hedefidir ("<etiket>.<icerik>"). Rotasi olmayan ya da icerik alanindaki
+// hostlar icin her zaman LegacyServe.
+func (r *Router) Legacy(host string) (tenanthost.LegacyMode, string) {
+	if r.Hosts == nil {
+		return tenanthost.LegacyServe, ""
+	}
+	h := normalizeHost(host)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rt, ok := r.byHost[h]
+	if !ok {
+		return tenanthost.LegacyServe, ""
+	}
+	return r.legacyLocked(h, rt)
+}
+
+// legacyLocked: cagiran r.mu'yu tutar.
+func (r *Router) legacyLocked(h string, rt store.HostRoute) (tenanthost.LegacyMode, string) {
+	if r.Hosts == nil {
+		return tenanthost.LegacyServe, ""
+	}
+	return r.Hosts.LegacyActionFor(h, rt.HostCreatedAt, rt.TenantID)
+}
+
+// ViaContent, istek kiraci adinin ICERIK alanindaki karsiligindan mi geldi ("foo.zorven.dev" -> kayitli
+// "foo.zorven.app"). Istek gunlugu bununla hangi alan adinin kullanildigini kaydeder (emeklilik olcumu).
+func (r *Router) ViaContent(host string) bool {
+	if r.Hosts == nil {
+		return false
+	}
+	h := normalizeHost(host)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, ok := r.byHost[h]; ok {
+		return false
+	}
+	_, ok := r.aliasLocked(h)
+	return ok
+}
+
+// CanonHost, host'un depodaki (platform alani) adini doner: kayitli rotasi olan icerik alani adi icin
+// platform karsiligi, aksi halde normalize edilmis host. Gunluk, kotuye kullanim bildirimi ve metrik
+// anahtarlari bununla iki adi AYNI ozneye baglar.
+func (r *Router) CanonHost(host string) string {
+	h := normalizeHost(host)
+	if r.Hosts == nil {
+		return h
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.keyLocked(h)
 }
 
 // normalizeHost, Host basligini karsilastirilabilir hale getirir:

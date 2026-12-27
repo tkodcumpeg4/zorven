@@ -164,7 +164,7 @@ func TestCheckFeatureDBErrorIs503(t *testing.T) {
 func TestUnknownTokenFloodGetsRateLimited(t *testing.T) {
 	mw, _, tok := newGuardMW(t)
 	before := obs.AuthFailures(auth.KindAPIToken, auth.ReasonUnknown)
-	var n401, n429 atomic.Int64
+	var n401, n429, n503 atomic.Int64
 	var wg sync.WaitGroup
 	for i := range 64 {
 		wg.Add(1)
@@ -175,15 +175,21 @@ func TestUnknownTokenFloodGetsRateLimited(t *testing.T) {
 				n401.Add(1)
 			case http.StatusTooManyRequests:
 				n429.Add(1)
+			case http.StatusServiceUnavailable:
+				// argon2 kapisi doluyken (yavas/race'li kosucu) kuyruk beklemesi asilabilir:
+				// bu 401 de 429 da degildir ve burst'u tuketen dogrulama yapmaz.
+				n503.Add(1)
 			}
 		}()
 	}
 	wg.Wait()
-	if n401.Load() > failBurst || n401.Load()+n429.Load() != 64 {
-		t.Fatalf("401=%d 429=%d; en fazla %d argon2'li 401 bekleniyordu", n401.Load(), n429.Load(), failBurst)
+	if n401.Load()+n503.Load() > failBurst || n401.Load()+n429.Load()+n503.Load() != 64 || (n429.Load() == 0 && n503.Load() == 0) {
+		t.Fatalf("401=%d 429=%d 503=%d; en fazla %d kotadan gecen (401+503) ve en az bir 429 bekleniyordu", n401.Load(), n429.Load(), n503.Load(), failBurst)
 	}
-	if got := obs.AuthFailures(auth.KindAPIToken, auth.ReasonUnknown) - before; got != uint64(n401.Load()) {
-		t.Fatalf("unknown sayaci %d arti, 401 sayisi %d", got, n401.Load())
+	// Sayac, argon2'den ONCE (kota jetonu harcanirken) artar: kotadan gecen her istek sayilir,
+	// sonucu 401 de olsa argon2 kapisinda 503 de olsa. Kota ile 429 alanlar sayilmaz.
+	if got := obs.AuthFailures(auth.KindAPIToken, auth.ReasonUnknown) - before; got != uint64(n401.Load()+n503.Load()) {
+		t.Fatalf("unknown sayaci %d arti, 401+503 sayisi %d", got, n401.Load()+n503.Load())
 	}
 	// Ayni IP'den gecerli token: ilk kez (onbellekte degil) -> 429 (kilitli IP).
 	// Baska IP'den dogrulanip onbellege girdikten sonra kilitli IP'den de gecer.

@@ -51,11 +51,25 @@ type ScreenInfo struct {
 	SessionID string      `json:"session_id"`
 	Displays  int         `json:"displays"`
 	Display   int         `json:"display"`
+	// Width/Height, secili monitorun GERCEK (olceklenmemis) piksel boyutu; bilinmiyorsa 0 (eski istemci hic
+	// gondermez). screen2 kare basliklari yalniz OLCEKLENMIS tuval boyutunu tasir; panel gercek boyutu
+	// (cozunurluk menusu, goruntunun ekrandaki boyutu, otomatik genislik) buradan ogrenir.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
-// Valid, alanlarin makul sinirlarda oldugunu soyler.
+// ScreenInfoMaxDim, bildirilebilecek en buyuk kenar (piksel).
+const ScreenInfoMaxDim = 32768
+
+// Valid, alanlarin makul sinirlarda oldugunu soyler. Boyut ya hic yoktur (0,0) ya da ikisi de gecerlidir.
 func (s ScreenInfo) Valid() bool {
-	return s.Displays >= 1 && s.Displays <= 32 && s.Display >= 0 && s.Display < s.Displays
+	if s.Displays < 1 || s.Displays > 32 || s.Display < 0 || s.Display >= s.Displays {
+		return false
+	}
+	if s.Width == 0 && s.Height == 0 {
+		return true
+	}
+	return s.Width > 0 && s.Height > 0 && s.Width <= ScreenInfoMaxDim && s.Height <= ScreenInfoMaxDim
 }
 
 // ScreenPing (sunucu -> istemci) ve ScreenPong (istemci -> sunucu): T sunucunun

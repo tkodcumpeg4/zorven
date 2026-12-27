@@ -122,6 +122,32 @@ func TestHubMonitorCaps(t *testing.T) {
 	if m = msgOfType(t, v1, "caps"); m["displays"].(float64) != 1 || m["display"].(float64) != 0 {
 		t.Fatalf("tek monitor caps=%v", m)
 	}
+	// Gercek ekran boyutu: eski ajan bildirmez (alan yok); yeni ajan bildirince caps'e girer.
+	if _, has := m["screen_w"]; has {
+		t.Fatalf("boyut bildirilmeden screen_w olmamali: %v", m)
+	}
+	ag.auxCh <- tunnel.ScreenAux{Info: &protocol.ScreenInfo{Displays: 2, Display: 0, Width: 2560, Height: 1440}}
+	if m = msgOfType(t, v1, "caps"); m["screen_w"].(float64) != 2560 || m["screen_h"].(float64) != 1440 {
+		t.Fatalf("boyutlu caps=%v", m)
+	}
+	// Ayni bilgi yeniden: yayinlanmaz.
+	ag.auxCh <- tunnel.ScreenAux{Info: &protocol.ScreenInfo{Displays: 2, Display: 0, Width: 2560, Height: 1440}}
+	noMsgOfType(t, v1, "caps")
+	// Monitor degisti, yeni boyut henuz gelmedi: eski monitorun boyutu gosterilmez.
+	ag.auxCh <- tunnel.ScreenAux{Info: &protocol.ScreenInfo{Displays: 2, Display: 1}}
+	m = msgOfType(t, v1, "caps")
+	if _, has := m["screen_w"]; has || m["display"].(float64) != 1 {
+		t.Fatalf("monitor degisince eski boyut kalmamali: %v", m)
+	}
+	// Yeni monitorun boyutu gelince yayinlanir; sonradan katilan da gorur.
+	ag.auxCh <- tunnel.ScreenAux{Info: &protocol.ScreenInfo{Displays: 2, Display: 1, Width: 1920, Height: 1080}}
+	if m = msgOfType(t, v1, "caps"); m["screen_w"].(float64) != 1920 {
+		t.Fatalf("yeni monitor boyutu: %v", m)
+	}
+	v3, _ := reg.join("c1", ag, tunnel.Screen2Options{}, true, false, nil)
+	if m = msgOfType(t, v3, "caps"); m["screen_w"].(float64) != 1920 || m["screen_h"].(float64) != 1080 {
+		t.Fatalf("katilan boyutlu caps=%v", m)
+	}
 }
 
 func TestHubOldAgentCapsHaveNoNewFields(t *testing.T) {

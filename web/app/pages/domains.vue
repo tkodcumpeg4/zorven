@@ -711,7 +711,8 @@ async function remove(h: Hostname) {
             <template v-for="h in hostnames" :key="h.id">
             <tr class="hover:bg-surface-2/40">
               <td class="px-4 py-2.5 font-mono text-xs">
-                <span class="font-medium text-fg">{{ h.fqdn }}</span>
+                <span class="font-medium text-fg">{{ h.primary_fqdn || h.fqdn }}</span>
+                <span v-if="h.primary_fqdn && h.also_fqdn" class="mt-0.5 block text-[11px] text-fg-subtle">{{ t('domains.alsoAt') }} {{ h.also_fqdn }}</span>
               </td>
               <td class="px-4 py-2.5">
                 <span
