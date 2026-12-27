@@ -220,6 +220,22 @@ function Install-Zorven {
         Remove-Item -Force -ErrorAction SilentlyContinue $mfPath, $newExe
     }
 
+    # Izinler (cihaz ozellikleri, tanilama verisi) servis kurulmadan ONCE sorulur; metin ve kayit istemcidedir.
+    # Etkilesimsiz oturumda hic beklenmez. "status" yoklamasi: komutu tanimayan eski istemcide atlanir.
+    if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not $env:CI -and
+        $env:ZORVEN_TELEMETRY -ne "off" -and $env:DO_NOT_TRACK -ne "1") {
+        try {
+            if ((Invoke-Zorven $exePath @("telemetry", "status") -Quiet) -eq 0) {
+                $prevEap = $ErrorActionPreference
+                $ErrorActionPreference = "Continue"
+                # Dogrudan cagri: cikti yakalanmaz, sorular konsolda gorunur.
+                try { & $exePath telemetry ask } finally { $ErrorActionPreference = $prevEap }
+            }
+        } catch {
+            Write-Host "[UYARI] Izin sorulari gosterilemedi; 'zorven telemetry ask' ile sonradan yanitlayabilirsiniz." -ForegroundColor Yellow
+        }
+    }
+
     # 6. wintun.dll (Mod B): manifest sha256 + Authenticode. Basarisizlik kurulumu durdurmaz.
     $tmpDll = Join-Path $installDir "wintun.dll.tmp"
     try {

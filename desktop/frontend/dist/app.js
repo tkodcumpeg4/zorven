@@ -54,6 +54,7 @@ function showPage(p) {
   document.querySelectorAll('.page').forEach(s => s.classList.toggle('on', s.id === 'p-' + p));
   $('pageTitle').textContent = t(PAGES[p].key);
   $('content').scrollTop = 0;
+  if (p === 'settings') { api()?.TrackSettingsOpen?.(); loadPrivacy(); }
   if (p === 'logs') lpRender();
   if (p === 'shares') nsRefresh();
 }
@@ -1241,8 +1242,55 @@ $('setLanguage').addEventListener('change', async (e) => {
   flashSaved();
 });
 
+// ---------------------------------------------------------------- GIZLILIK
+async function loadPrivacy() {
+  try {
+    const p = await api().GetPrivacy();
+    $('setSpecs').checked = p.specs === 'true';
+    $('setTelemetry').value = p.level || '';
+    if (!$('telJson').hidden) await showTelPreview();
+  } catch { /* api hazir degil */ }
+}
+async function showTelPreview() {
+  const r = await api().GetTelemetryPreview();
+  $('telJson').textContent = r.json || t('set.telNone');
+  $('telJson').hidden = false;
+  $('telNote').textContent = r.sending ? t('set.telPreviewDesc') : t('set.telNotSending');
+}
+async function savePrivacy(specs, level) {
+  let r;
+  try { r = await api().SetPrivacy(specs, level); } catch (e) { r = { error: String(e) }; }
+  if (r.error) { showSetErr(r.error); } else { flashSaved(); if (r.note) $('telNote').textContent = r.note; }
+  await loadPrivacy();
+}
+$('setSpecs').addEventListener('change', (e) => savePrivacy(e.target.checked ? 'true' : 'false', ''));
+$('setTelemetry').addEventListener('change', (e) => savePrivacy('', e.target.value));
+$('btnTelPreview').addEventListener('click', showTelPreview);
+$('btnPrivacyPage').addEventListener('click', async () => api().OpenBrowser((await api().GetPrivacy()).privacy_url));
+
+function openConsentInApp() {
+  ZConsent.open({
+    onSubmit: async (specs, level) => {
+      const r = await api().SetPrivacy(specs, level);
+      if (!r.error) { ZConsent.close(); removeBanner('privacy'); loadPrivacy(); }
+      return r.error || '';
+    },
+    onPrivacy: async () => api().OpenBrowser((await api().GetPrivacy()).privacy_url),
+  });
+}
+// Yeni kurulum: izin ekrani. Var olan kurulum: bir kez, engellemeyen tek satir.
+async function privacyPrompt() {
+  let kind = '';
+  try { kind = await api().PrivacyPrompt(); } catch { return; }
+  if (kind === 'first') openConsentInApp();
+  else if (kind === 'banner') {
+    addBanner({ id: 'privacy', cls: '', icon: 'shield', actionKey: 'cs.choose', text: () => t('cs.banner'), onAction: openConsentInApp });
+  }
+}
+
 // ---------------------------------------------------------------- BAŞLANGIÇ
 window.addEventListener('DOMContentLoaded', async () => {
+  if (window.go?.main?.ConsentApp) return; // kurulumun izin penceresi: dili ve ekrani consent.js yonetir
   if (window.ZTheme) window.ZTheme.apply();
   // Go'dan etkin dil gelene kadar tarayici dili (ilk cizimde bos/yanlis dil gorunmesin).
   ZI18n.setLang(ZI18n.guess());
@@ -1255,6 +1303,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   const authed = await api().IsAuthed();
   if (authed) enterMain(); else showAuth();
+  privacyPrompt();
 
   const on = (name, fn) => window.runtime?.EventsOn(name, fn);
   on('status', renderStatus);

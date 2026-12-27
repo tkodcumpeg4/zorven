@@ -58,7 +58,7 @@ func keyOrder(t *testing.T, data []byte) []string {
 
 func TestJSONKeys(t *testing.T) {
 	got := jsonKeys(Config{})
-	want := []string{"server_addr", "servers", "server_pinned", "token", "local_url", "ca_cert_path", "insecure", "enable_terminal", "enable_screen", "enable_deploy", "operators", "language"}
+	want := []string{"server_addr", "servers", "server_pinned", "token", "local_url", "ca_cert_path", "insecure", "enable_terminal", "enable_screen", "enable_deploy", "operators", "share_device_specs", "telemetry", "language"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Config anahtarlari:\n got %v\nwant %v", got, want)
 	}

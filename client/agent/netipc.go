@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/tkodcumpeg4/zorven/client/localctl"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/client/wgnet"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
@@ -97,6 +98,7 @@ func (a *Agent) ShareCreate(ctx context.Context, sp localctl.ShareSpec) (localct
 	}
 	a.netRT.shares[id] = si
 	a.netRT.mu.Unlock()
+	usage.Inc("share_open")
 	return si, nil
 }
 

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,13 @@ func (f *fakeSys) WriteMarker(p string) error {
 	}
 	f.files[p] = true
 	return nil
+}
+func (f *fakeSys) SetPrivacy(share *bool, level string) error {
+	v := "-"
+	if share != nil {
+		v = fmt.Sprint(*share)
+	}
+	return f.rec("privacy", v+" "+level)
 }
 func (f *fakeSys) AddOperator(sid string) error { return f.rec("operator", sid) }
 

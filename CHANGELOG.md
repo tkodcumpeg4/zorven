@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-27
+
+### Added
+- Machine details, opt-in: the client can share a hardware summary (operating system, processor, memory, disk, graphics) that the client list shows and `GET /api/v1/clients` returns (migration 0165). Turning it off deletes the stored summary.
+- Anonymous diagnostics, opt-in: `zorven telemetry` selects the level (`off`, `crash`, `all`), and `zorven telemetry show` prints the exact report. Reports carry no IDs, and `DO_NOT_TRACK` is honoured. Reports go to the server the client is connected to; this open-source server does not collect them.
+- Both permission questions are asked at the start of installation.
+
+### Changed
+- Desktop and CLI client version 0.5.3.
+
+### Fixed
+- The last outgoing UDP datagram could be missing from usage totals when a tunnel closed.
+
 ## [0.5.2] - 2026-12-27
 
 ### Added

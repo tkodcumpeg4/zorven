@@ -42,6 +42,35 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </svg>
 
+<!-- ============ IZINLER (kurulumun ilk adimi / yeni kurulumun ilk acilisi) ============ -->
+<section id="consent" class="consent-wrap" hidden>
+  <div class="auth-bar" id="csBar"><div class="winctl" role="group" data-i18n-aria="win.controls"><button type="button" data-win="min" data-i18n-title="win.min" data-i18n-aria="win.min"><svg class="i" aria-hidden="true"><use href="#i-win-min"/></svg></button><button type="button" data-win="max" data-i18n-title="win.max" data-i18n-aria="win.max"><svg class="i" aria-hidden="true"><use class="win-max-use" href="#i-win-max"/></svg></button><button type="button" data-win="close" class="close" data-i18n-title="win.close" data-i18n-aria="win.close"><svg class="i" aria-hidden="true"><use href="#i-win-close"/></svg></button></div></div>
+  <form class="auth-card consent-card" id="csForm">
+    <h1 class="auth-title" data-i18n="cs.title">Zorven izinleri</h1>
+    <p class="auth-sub" data-i18n="cs.info"></p>
+    <fieldset class="cs-group">
+      <legend data-i18n="cs.specsQ"></legend>
+      <p class="hint" data-i18n="cs.specsDesc"></p>
+      <label class="check"><input type="radio" name="csSpecs" value="true"><span data-i18n="cs.yes"></span></label>
+      <label class="check"><input type="radio" name="csSpecs" value="false"><span data-i18n="cs.no"></span></label>
+    </fieldset>
+    <fieldset class="cs-group">
+      <legend data-i18n="cs.levelQ"></legend>
+      <p class="hint" data-i18n="cs.levelDesc"></p>
+      <label class="check"><input type="radio" name="csLevel" value="all"><span data-i18n="tel.all"></span></label>
+      <label class="check"><input type="radio" name="csLevel" value="crash"><span data-i18n="tel.crash"></span></label>
+      <label class="check"><input type="radio" name="csLevel" value="off"><span data-i18n="tel.off"></span></label>
+    </fieldset>
+    <p class="hint"><span data-i18n="cs.change"></span> <button type="button" class="linkbtn" id="csPrivacy" data-i18n="cs.privacy"></button></p>
+    <p class="hint mono" id="csDir" hidden></p>
+    <p class="err" id="csErr" role="alert" hidden></p>
+    <div class="btn-row">
+      <button class="btn primary" id="csOk" type="submit" disabled data-i18n="cs.continue"></button>
+      <button class="btn" id="csCancel" type="button" hidden data-i18n="cs.cancel"></button>
+    </div>
+  </form>
+</section>
+
 <!-- ============ AUTH (token bekleniyorsa) ============ -->
 <section id="auth" class="auth-wrap" hidden>
   <div class="auth-bar"><div class="winctl" role="group" data-i18n-aria="win.controls"><button type="button" data-win="min" data-i18n-title="win.min" data-i18n-aria="win.min"><svg class="i" aria-hidden="true"><use href="#i-win-min"/></svg></button><button type="button" data-win="max" data-i18n-title="win.max" data-i18n-aria="win.max"><svg class="i" aria-hidden="true"><use class="win-max-use" href="#i-win-max"/></svg></button><button type="button" data-win="close" class="close" data-i18n-title="win.close" data-i18n-aria="win.close"><svg class="i" aria-hidden="true"><use href="#i-win-close"/></svg></button></div></div>
@@ -396,6 +425,27 @@
         <p id="setSaved" class="saved" role="status" aria-live="polite" hidden data-i18n="set.saved">Kaydedildi</p>
         <p id="setErr" class="err" role="alert" hidden></p>
 
+        <div class="label section-title" data-i18n="set.privacy">Gizlilik</div>
+        <div class="frame">
+          <label class="set"><div class="t"><b data-i18n="set.specs"></b><small data-i18n="cs.specsDesc"></small></div><input type="checkbox" role="switch" id="setSpecs" class="swi"><span class="sw" aria-hidden="true"></span></label>
+          <div class="set"><div class="t"><b data-i18n="set.telemetry"></b><small data-i18n="cs.levelDesc"></small></div>
+            <select id="setTelemetry" class="input" data-i18n-aria="set.telemetry">
+              <option value="" data-i18n="tel.unset" disabled></option>
+              <option value="all" data-i18n="tel.all"></option>
+              <option value="crash" data-i18n="tel.crash"></option>
+              <option value="off" data-i18n="tel.off"></option>
+            </select>
+          </div>
+          <div class="set stack">
+            <div class="t"><b data-i18n="set.telPreview"></b><small id="telNote" role="status" aria-live="polite" data-i18n="set.telPreviewDesc"></small></div>
+            <div class="btn-row">
+              <button id="btnTelPreview" class="btn sm" type="button" data-i18n="set.telShow"></button>
+              <button id="btnPrivacyPage" class="btn sm" type="button" data-i18n="cs.privacy"></button>
+            </div>
+            <pre id="telJson" class="mono tel-json" hidden></pre>
+          </div>
+        </div>
+
         <div class="label section-title" data-i18n="set.updates">Güncelleme</div>
         <div class="frame">
           <div class="set">
@@ -481,6 +531,7 @@
   </footer>
 </div>
 <script src="i18n.js"></script>
+<script src="consent.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

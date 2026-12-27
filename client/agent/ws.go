@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -60,6 +61,7 @@ func (cs *clientSession) handleWSOpen(m protocol.WSOpen) {
 	defer endDial()
 	conn, err := guardedDial(dctx, "tcp", host, true, wsDialTimeout)
 	if err != nil {
+		usage.Inc("local_unreachable")
 		cs.sendWSAccept(m.ReqID, 0, nil, protocol.CodeLocalUnreachable, "yerel servise baglanilamadi: "+err.Error())
 		return
 	}

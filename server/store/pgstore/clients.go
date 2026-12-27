@@ -16,7 +16,7 @@ import (
 const clientCols = `id, tenant_id, COALESCE(user_id, ''), name, token_id, token_hash, created_at, COALESCE(project_id, ''), ` +
 	// Cihaz alanlari (FAZ 3 / F14). Hepsi NULL olabilir: eski ajanlar
 	// gondermez ve gondermemeleri hata degildir.
-	`COALESCE(hostname, ''), COALESCE(os, ''), COALESCE(arch, ''), ips, COALESCE(agent_version, ''), last_metrics, last_seen_at`
+	`COALESCE(hostname, ''), COALESCE(os, ''), COALESCE(arch, ''), ips, COALESCE(agent_version, ''), last_metrics, last_seen_at, specs, specs_at`
 
 func (s *Store) CreateClientWithProject(ctx context.Context, tenantID, name, tokenID, tokenHash, projectID string) (store.Client, error) {
 	if projectID == "" {
@@ -132,9 +132,10 @@ func scanClientRow(row pgx.Row) (store.Client, error) {
 	var c store.Client
 	var ips []string
 	var metrics []byte
-	var lastSeen *time.Time
+	var lastSeen, specsAt *time.Time
+	var specs []byte
 	err := row.Scan(&c.ID, &c.TenantID, &c.UserID, &c.Name, &c.TokenID, &c.TokenHash, &c.CreatedAt, &c.ProjectID,
-		&c.Hostname, &c.OS, &c.Arch, &ips, &c.AgentVersion, &metrics, &lastSeen)
+		&c.Hostname, &c.OS, &c.Arch, &ips, &c.AgentVersion, &metrics, &lastSeen, &specs, &specsAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Baska kiracinin kaydi da "yok" gorunur: VARLIGINI bile sizdirma.
 		return store.Client{}, store.ErrNotFound
@@ -149,6 +150,16 @@ func scanClientRow(row pgx.Row) (store.Client, error) {
 			c.LastMetrics = &m
 		}
 		// Bozuk metrik kaydi tum satiri dusurmemeli; metriksiz devam ederiz.
+	}
+	if len(specs) > 0 {
+		var sp store.ClientSpecs
+		if json.Unmarshal(specs, &sp) == nil {
+			c.Specs = &sp
+			if specsAt != nil {
+				u := specsAt.UTC()
+				c.SpecsAt = &u
+			}
+		}
 	}
 	if lastSeen != nil {
 		u := lastSeen.UTC()

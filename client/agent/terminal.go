@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aymanbagabas/go-pty"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -107,6 +108,8 @@ func (tm *terminalManager) open(ctx context.Context, msg protocol.TerminalOpen) 
 	if cb != nil {
 		cb()
 	}
+
+	usage.Inc("terminal_session")
 
 	// Ciktiyi oku ve sunucuya gonder.
 	go tm.pump(ctx, ts)

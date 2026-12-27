@@ -44,6 +44,12 @@ func tml(lang, key string, args ...any) string {
 
 // dmessages: anahtar -> {tr, en, ja, zh}.
 var dmessages = map[string][4]string{
+	"priv.invalid": {"Her iki soruyu da yanıtlayın.", "Answer both questions.", "", ""},
+	"priv.serviceNote": {
+		"Kaydedildi. Sistem servisinin ayarı ayrıdır; onun için: zorven settings (kapsam: Sistem).",
+		"Saved. The system service has its own setting; use: zorven settings (scope: System).",
+		"",
+		""},
 	// --- tepsi ---
 	"tray.tooltip":      {"Zorven - Güvenli Tünel İstemcisi", "Zorven - Secure Tunnel Client", "", ""},
 	"tray.hint.title":   {"Zorven tepside çalışıyor", "Zorven is running in the tray", "", ""},

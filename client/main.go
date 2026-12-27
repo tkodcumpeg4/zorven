@@ -23,6 +23,7 @@ import (
 	"github.com/tkodcumpeg4/zorven/client/i18n"
 	"github.com/tkodcumpeg4/zorven/client/internal/tui"
 	"github.com/tkodcumpeg4/zorven/client/localctl"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -33,10 +34,13 @@ func main() {
 	if cfg, err := config.Load(); err == nil {
 		i18n.Set(i18n.Detect(cfg.Language))
 	}
+	usage.Init(usage.New(usage.AppCLI, version, false))
 	flush := func() {}
 	if lf := logFileFromArgs(os.Args[1:]); lf != "" {
 		flush = teeOutputToFile(lf)
 	}
+	tee := flush
+	flush = func() { usage.Flush(); tee() }
 	root := buildRoot()
 	if cmd, err := root.ExecuteC(); err != nil {
 		var ee *exitError
@@ -263,6 +267,7 @@ func buildRoot() *cobra.Command {
 			FileDir:           fileDir,
 			FileMaxSize:       int64(fileMaxMB) << 20,
 			Version:           version,
+			ShareSpecs:        config.ForegroundShareSpecs(cfg),
 			NoAutoUpdate:      noAutoUpdate,
 			TerminalPlainZsh:  plainZsh,
 			TerminalPlainBash: plainBash,
@@ -341,6 +346,15 @@ func buildRoot() *cobra.Command {
 		if uep, uerr := foregroundCtlEndpoint(); uerr == nil {
 			ag.OnReady = func(c context.Context) { startLocalCtl(c, ag, uep) }
 		}
+		if rec := usage.Default(); rec != nil {
+			rec.CaptureCrash(rec.Dir(), "crash.log", "")
+			if !printURL && stdinIsTTY() {
+				_, level := usage.ReadChoice(userConfigPath())
+				privacyNotice(os.Stderr, rec, ag.ShareSpecs, level)
+			}
+		}
+		startUsage(ctx, usage.Target{Server: activeServer, Insecure: activeInsecure, CACertPath: activeCACert})
+
 		err := ag.Run(ctx)
 		if isAlreadyConnected(err) {
 			fmt.Fprintln(os.Stderr, i18n.T("conn.409hint"))
@@ -480,6 +494,7 @@ func buildRoot() *cobra.Command {
 	updateCmd.Flags().StringVar(&updCA, "ca-cert", "", i18n.T("main.flag.ca_cert"))
 	root.AddCommand(updateCmd)
 	root.AddCommand(newSettingsCmd())
+	root.AddCommand(newTelemetryCmd()) // izinler ve kimliksiz telemetri (privacy.go)
 
 	// version: istemci surumu + protokol surumu (destek/sorun giderme icin).
 	root.AddCommand(&cobra.Command{
@@ -704,6 +719,14 @@ func foregroundCtlEndpoint() (localctl.Endpoint, error) {
 		return localctl.ServiceEndpoint(), nil
 	}
 	return localctl.UserEndpoint()
+}
+
+func userConfigPath() string {
+	p, err := config.Path()
+	if err != nil {
+		return ""
+	}
+	return p
 }
 
 // runUpdate, 'zorven update' mantigi: diskteki ikiliyi gunceller, ardindan

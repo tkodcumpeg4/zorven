@@ -248,6 +248,10 @@ type Client struct {
 	IPs          []string          `json:"ips,omitempty"`
 	AgentVersion string            `json:"agent_version,omitempty"`
 	LastMetrics  *protocol.Metrics `json:"last_metrics,omitempty"` // en son BILINEN metrik
+
+	// Donanim ozeti (device_specs). Kullanici paylasimi kapattiysa ya da istemci eskiyse yok.
+	Specs   *ClientSpecs `json:"specs,omitempty"`
+	SpecsAt *time.Time   `json:"specs_at,omitempty"`
 }
 
 // Yuk dengeleme stratejileri (FAZ 4 / F21).

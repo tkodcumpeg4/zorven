@@ -23,14 +23,16 @@ const (
 // olur. Yeni bir ayar anahtari eklenirse buraya da bilincli bir karar yazilmali
 // (TestConfigLiveCoversAllKeys).
 var configLive = map[string]bool{
-	"server":          true,
-	"token":           true,
-	"enable_terminal": true,
-	"enable_screen":   true,
-	"insecure":        false,
-	"ca_cert":         false,
-	"enable_deploy":   false,
-	"language":        false,
+	"server":             true,
+	"token":              true,
+	"enable_terminal":    true,
+	"enable_screen":      true,
+	"insecure":           false,
+	"ca_cert":            false,
+	"enable_deploy":      false,
+	"share_device_specs": true, // ajan reload'da yeni degeri gonderir
+	"telemetry":          true, // her surec duzeyi ayar dosyasindan okur
+	"language":           false,
 }
 
 // liveApplicable: anahtar calisan ajana canli uygulanabilir mi?

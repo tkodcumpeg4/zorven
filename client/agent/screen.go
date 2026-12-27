@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tkodcumpeg4/zorven/client/i18n"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 	"golang.org/x/image/draw"
 )
@@ -192,6 +193,10 @@ func (sm *screenManager) open(parent context.Context, msg protocol.ScreenOpen) {
 	}
 	if cb != nil {
 		cb()
+	}
+
+	if old == nil {
+		usage.Inc("screen_session")
 	}
 
 	// Girdi uygulayici: okuma dongusunden AYRI goroutine.

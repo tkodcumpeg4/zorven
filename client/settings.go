@@ -12,6 +12,8 @@ import (
 	"github.com/tkodcumpeg4/zorven/client/i18n"
 	"github.com/tkodcumpeg4/zorven/client/internal/tui"
 	"github.com/tkodcumpeg4/zorven/client/localctl"
+	"github.com/tkodcumpeg4/zorven/client/usage"
+	"github.com/tkodcumpeg4/zorven/shared/telemetry"
 )
 
 // zorven settings: Claude CLI tarzi, ok tuslari + Enter + Esc ile gezilen
@@ -31,6 +33,8 @@ const (
 	siCACert
 	siTerminal
 	siScreen
+	siSpecs
+	siTelemetry
 	siRunning
 	siUpdate
 	siQuit
@@ -156,7 +160,7 @@ func (m *settingsModel) applyLive() string {
 	case siScreen:
 		v := m.cfg.EnableScreen
 		res, err = m.setCaps(nil, &v, m.system)
-	case siServer, siToken:
+	case siServer, siToken, siSpecs:
 		res, err = m.reload(m.system)
 	case siInsecure, siCACert:
 		return i18n.T("set.saved.suffix")
@@ -237,7 +241,7 @@ func (m *settingsModel) handle(k tui.Key) {
 }
 
 func (m *settingsModel) isToggle(i setItem) bool {
-	return i == siScope || i == siLanguage || i == siInsecure || i == siTerminal || i == siScreen
+	return i == siScope || i == siLanguage || i == siInsecure || i == siTerminal || i == siScreen || i == siSpecs || i == siTelemetry
 }
 
 func (m *settingsModel) move(d int) {
@@ -278,6 +282,17 @@ func (m *settingsModel) activate(d int) {
 	case siScreen:
 		m.cfg.EnableScreen = !m.cfg.EnableScreen
 		m.save(i18n.T("set.ok.screen", onOffText(m.cfg.EnableScreen)))
+	case siSpecs:
+		v := m.cfg.ShareDeviceSpecs == nil || !*m.cfg.ShareDeviceSpecs
+		m.cfg.ShareDeviceSpecs = &v
+		m.save(i18n.T("set.ok.specs", onOffText(v)))
+	case siTelemetry:
+		next := nextLevel(telemetry.Level(m.cfg.Telemetry), d)
+		m.cfg.Telemetry = string(next)
+		m.save(i18n.T("set.ok.telemetry", levelText(next)))
+		if !m.msgErr && next == telemetry.Off {
+			usage.NewAt(usage.AppCLI, m.version, m.path).Purge()
+		}
 	case siServer, siCACert:
 		m.editing = true
 		if m.cursor == siServer {
@@ -313,6 +328,17 @@ func (m *settingsModel) updateDone(lines []string, err error) {
 		return
 	}
 	m.setOK(strings.Join(lines, " · "))
+}
+
+// nextLevel: sorulmadiysa ilk basista "gonderme" (en guvenli), sonra off -> crash -> all -> off.
+func nextLevel(cur telemetry.Level, d int) telemetry.Level {
+	order := []telemetry.Level{telemetry.Off, telemetry.Crash, telemetry.All}
+	for i, l := range order {
+		if l == cur {
+			return order[(i+d+len(order))%len(order)]
+		}
+	}
+	return telemetry.Off
 }
 
 // currentLanguage, dosyada dil yoksa etkin (algilanan) dil.
@@ -511,6 +537,12 @@ func (m *settingsModel) lines() []string {
 	}
 	row(siTerminal, i18n.T("set.terminal"), toggleText(m.cfg.EnableTerminal))
 	row(siScreen, i18n.T("set.screen"), toggleText(m.cfg.EnableScreen))
+	if m.cfg.ShareDeviceSpecs == nil {
+		row(siSpecs, i18n.T("set.specs"), stDim+"○ "+i18n.T("tel.unset")+stReset)
+	} else {
+		row(siSpecs, i18n.T("set.specs"), toggleText(*m.cfg.ShareDeviceSpecs))
+	}
+	row(siTelemetry, i18n.T("set.telemetry"), levelText(telemetry.Level(m.cfg.Telemetry)))
 	out = append(out, stDim+"   ──────────────────────────────"+stReset)
 	row(siRunning, i18n.T("set.running"), m.running)
 	upd := ""
@@ -558,6 +590,10 @@ func (m *settingsModel) hint() string {
 		return i18n.T("set.hint.terminal")
 	case siScreen:
 		return i18n.T("set.hint.screen")
+	case siSpecs:
+		return i18n.T("set.hint.specs")
+	case siTelemetry:
+		return i18n.T("set.hint.telemetry")
 	case siRunning:
 		return i18n.T("set.hint.running")
 	case siUpdate:
@@ -597,6 +633,7 @@ func runSettingsUI(ctx context.Context, version string) error {
 		return err
 	}
 	defer t.Close()
+	usage.Inc("settings_open")
 	m := newSettingsModel(version)
 	m.applyLanguage()
 	results := make(chan updateResult, 1)

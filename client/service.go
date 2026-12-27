@@ -20,6 +20,7 @@ import (
 	"github.com/tkodcumpeg4/zorven/client/config"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
 	"github.com/tkodcumpeg4/zorven/client/localctl"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 )
 
 type serviceProgram struct {
@@ -48,6 +49,8 @@ const exitConfig = 78
 func (p *serviceProgram) run(ctx context.Context) {
 	// Servis modunda stderr hicbir yere gitmez (Windows servisi): kayitlar ayrica
 	// dosyaya yazilir ve Go cokme ciktisi (panic/fatal yigini) ayni dosyaya duser.
+	usage.Init(usage.New(usage.AppService, version, true)) // cokme yakalama openServiceLog'da
+	defer usage.Flush()
 	logOut := openServiceLog()
 	logger := slog.New(slog.NewJSONHandler(logOut, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
@@ -93,6 +96,7 @@ func (p *serviceProgram) runOnce(ctx context.Context, logger *slog.Logger) int {
 		Log:        logger,
 		IsService:  true,
 		Version:    version,
+		ShareSpecs: sysCfg.ShareDeviceSpecs,
 		// Servis modunda varsayilan guvenlik: uzaktan shell ve ekran kapali
 		NoTerminal: !sysCfg.EnableTerminal,
 		NoScreen:   !sysCfg.EnableScreen,
@@ -103,6 +107,8 @@ func (p *serviceProgram) runOnce(ctx context.Context, logger *slog.Logger) int {
 	}
 	applyNodeConfig(ag, cfg, "", true)
 	ag.OnReady = func(c context.Context) { startLocalCtl(c, ag, localctl.ServiceEndpoint()) }
+
+	startUsage(ctx, usage.Target{Server: serverAddr, Insecure: cfg.Insecure, CACertPath: cfg.CACertPath})
 
 	if err := ag.Run(ctx); err != nil && ctx.Err() == nil {
 		logger.Error("ajan calismasi durdu", "hata", err)
@@ -115,6 +121,7 @@ func (p *serviceProgram) Stop(s service.Service) error {
 	if p.cancel != nil {
 		p.cancel()
 	}
+	usage.Flush()
 	return nil
 }
 
@@ -391,8 +398,10 @@ func saveServiceOpts(o installOpts) error {
 	if o.token != "" && !isAgentToken(strings.TrimSpace(o.token)) {
 		return errors.New(i18n.T("main.err.bad_token_format"))
 	}
-	if o.token != "" || o.server != "" || o.terminal || o.screen || o.deploy {
-		sysCfg, _ := config.LoadFile(config.SystemPath())
+	// Izin secimleri (zorven telemetry ask) servise devredilir.
+	sysCfg, _ := config.LoadFile(config.SystemPath())
+	inherited := inheritPrivacyChoices(&sysCfg)
+	if inherited || o.token != "" || o.server != "" || o.terminal || o.screen || o.deploy {
 		if o.terminal {
 			sysCfg.EnableTerminal = true
 		}
@@ -621,7 +630,11 @@ func openServiceLog() io.Writer {
 	if err != nil {
 		return os.Stderr
 	}
-	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	// Cokme ciktisi crash.log'a duser; sonraki acilista agent.log'a da eklenir (izin varsa
+	// arindirilmis hali telemetri icin ayristirilir). Kurulamazsa dogrudan agent.log'a.
+	if rec := usage.Default(); rec == nil || !rec.CaptureCrash(dir, "crash.log", p) {
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	}
 	return io.MultiWriter(os.Stderr, f)
 }
 

@@ -241,6 +241,19 @@ $SUDO chmod 755 "$STAGED"
 $SUDO mv -f "$STAGED" "$INSTALL_PATH" || { $SUDO rm -f "$STAGED"; die "$INSTALL_PATH degistirilemedi."; }
 ok "$INSTALL_PATH yazildi."
 
+# Izinler (cihaz ozellikleri, tanilama verisi) servis kurulmadan ve baglanti acilmadan ONCE sorulur; metin ve
+# kayit istemcidedir. Uctan /dev/tty ile konusulur (curl | sh'de stdin betigin kendisidir). Terminal yoksa hic
+# beklenmez ve izin verilmis sayilmaz. "status" yoklamasi: komutu tanimayan eski istemcide sessizce atlanir.
+ask_permissions() {
+    [ "${ZORVEN_TELEMETRY:-}" != "off" ] || return 0
+    [ "${DO_NOT_TRACK:-}" != "1" ] || return 0
+    [ -r /dev/tty ] && [ -w /dev/tty ] || return 0
+    ( : < /dev/tty > /dev/tty ) 2>/dev/null || return 0
+    "$INSTALL_PATH" telemetry status </dev/null >/dev/null 2>&1 || return 0
+    "$INSTALL_PATH" telemetry ask </dev/tty >/dev/tty || true
+}
+ask_permissions
+
 # ------------------------------------------------------------------ 3. servis
 info "
 3. Arka plan servisi ($SVC_KIND) kuruluyor ve baslatiliyor..."

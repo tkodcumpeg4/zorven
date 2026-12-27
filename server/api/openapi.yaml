@@ -3503,6 +3503,23 @@ components:
         is_service: { type: boolean }
         created_at: { type: string, format: date-time }
         last_seen_at: { type: [string, "null"], format: date-time }
+        specs: { $ref: "#/components/schemas/DeviceSpecs" }
+        specs_at: { type: string, format: date-time, description: "Özetin kaydedildiği zaman" }
+
+    DeviceSpecs:
+      type: object
+      description: "Makinenin donanım özeti. Kullanıcı paylaşmadıysa ya da kapattıysa yanıtta yer almaz."
+      properties:
+        os_name: { type: string, example: "Ubuntu 24.04" }
+        os_version: { type: string, example: "24.04" }
+        arch: { type: string, example: "amd64" }
+        cpu_model: { type: string }
+        cpu_threads: { type: integer }
+        cpu_cores: { type: integer }
+        memory_total_mb: { type: integer }
+        disk_total_gb: { type: integer }
+        gpus: { type: array, maxItems: 4, items: { type: string } }
+        virtual: { type: string, enum: [vm, container], description: "vm ya da container; bilinmiyorsa yer almaz" }
 
     Tunnel:
       type: object

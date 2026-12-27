@@ -43,9 +43,10 @@ func (o *agentObs) markStarted() {
 }
 
 // onConnected, her basarili el sikismada cagrilir. Ilk baglanti sayilmaz;
-// sonrakiler "yeniden baglanma" olarak sayilir.
-func (o *agentObs) onConnected(t []protocol.TunnelSpec) {
+// sonrakiler "yeniden baglanma" olarak sayilir ve true doner.
+func (o *agentObs) onConnected(t []protocol.TunnelSpec) (again bool) {
 	o.mu.Lock()
+	again = o.everConnected
 	if o.everConnected {
 		o.reconnects++
 	}
@@ -53,6 +54,7 @@ func (o *agentObs) onConnected(t []protocol.TunnelSpec) {
 	o.lastErr = ""
 	o.tunnels = append([]protocol.TunnelSpec(nil), t...)
 	o.mu.Unlock()
+	return again
 }
 
 func (o *agentObs) setTunnels(t []protocol.TunnelSpec) {
@@ -303,6 +305,13 @@ func (a *Agent) applyReload(cfg config.Config) (localctl.ReloadInfo, error) {
 		if before.ScreenCap != s {
 			info.Changed = append(info.Changed, "screen")
 		}
+	}
+	share := cfg.ShareDeviceSpecs
+	if a.ConfigPath == "" && !a.IsService {
+		share = config.ForegroundShareSpecs(cfg)
+	}
+	if a.SetShareSpecs(share) {
+		info.Changed = append(info.Changed, "device_specs")
 	}
 	if (a.apps != nil) != cfg.EnableDeploy {
 		info.Changed = append(info.Changed, "deploy_restart")

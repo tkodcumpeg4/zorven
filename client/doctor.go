@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/tkodcumpeg4/zorven/client/config"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 )
 
 const (
@@ -329,6 +330,7 @@ func newDoctorCmd() *cobra.Command {
 		SilenceUsage: true, SilenceErrors: true,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			usage.Inc("doctor_run")
 			ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
 			defer cancel()
 			rep := runDoctor(ctx)

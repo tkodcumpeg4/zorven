@@ -18,6 +18,7 @@ import (
 	"github.com/tkodcumpeg4/zorven/client/agent"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
 	"github.com/tkodcumpeg4/zorven/client/metrics"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/desktop/autostart"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 	wailsrt "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -57,6 +58,9 @@ type App struct {
 	// Cihaz girisi (tarayicidan): tek yoklayici, iptal edilebilir.
 	loginCancel context.CancelFunc
 
+	// hadToken: acilista kayitli kimlik vardi (var olan kurulum; izin ekrani yerine hatirlatma).
+	hadToken bool
+
 	visible     atomic.Bool // pencere gorunur mu (telemetri duraklatma)
 	startHidden bool
 
@@ -92,6 +96,7 @@ func NewApp(startHidden bool) *App {
 		errs:        ring,
 		logClose:    closer,
 		startHidden: startHidden,
+		hadToken:    strings.TrimSpace(cfg.Token) != "",
 	}
 	a.visible.Store(!startHidden)
 	log.Info("masaustu basladi", "surum", version, "os", runtime.GOOS, "gizli", startHidden)
@@ -114,6 +119,7 @@ func (a *App) startup(ctx context.Context) {
 	if w, h := fitToScreen(ctx, 1040, 680); h < 680 || w < 1040 {
 		wailsrt.WindowSetSize(ctx, w, h)
 	}
+	a.startUsage(ctx)
 	a.startTray()
 	go a.telemetryLoop(ctx)
 	go a.serviceLoop(ctx)
@@ -140,6 +146,7 @@ func (a *App) shouldAutoConnect() bool {
 // shutdown, Wails kapanirken: gunluk dosyasini kapatir.
 func (a *App) shutdown(_ context.Context) {
 	a.log.Info("masaustu kapaniyor")
+	usage.Flush()
 	if a.logClose != nil {
 		_ = a.logClose.Close()
 	}
@@ -391,6 +398,7 @@ func (a *App) connect(target string, secure bool) string {
 
 	ag := embeddedAgent(cfg, target, secure)
 	ag.Log = a.log
+	ag.ShareSpecs, _ = readPrivacy()
 	// Eski (iptal edilmis) ajanin gec gelen "durduruldu" durumu yeni
 	// baglantinin durumunu ezmesin: yalnizca aktif ajan yayin yapar.
 	ag.OnStatus = func(s agent.Status) {

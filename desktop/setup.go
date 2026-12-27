@@ -244,6 +244,8 @@ type sysOps interface {
 	DeleteUserUninstallEntry() error
 	// WriteMarker: bos bir isaret dosyasi yazar (dizin yoksa olusturur).
 	WriteMarker(path string) error
+	// SetPrivacy: kurulumda sorulan izin secimlerini sistem (servis) ayarina yazar.
+	SetPrivacy(share *bool, level string) error
 	// AddOperator: sistem ayarindaki operators listesine SID ekler (silmez).
 	AddOperator(sid string) error
 	// StopProcesses: gorsel adi verilen surecleri (kendisi haric) sonlandirir.
@@ -263,6 +265,9 @@ type setupParams struct {
 	TokenFile       string // bos olabilir (servis kimlik bekler)
 	OperatorSID     string // kurulumu baslatan etkilesimli kullanicinin SID'i (bos olabilir)
 	DesktopShortcut bool
+	// Izin secimleri (nil / "" = yanit yok, yazilmaz).
+	ShareSpecs *bool
+	Telemetry  string
 }
 
 type installer struct {
@@ -371,6 +376,12 @@ func (in *installer) installService(o setupParams) error {
 	if o.OperatorSID != "" {
 		if err := in.sys.AddOperator(o.OperatorSID); err != nil {
 			return wrapSetup(setupErrService, fmt.Errorf("operator eklenemedi: %w", err))
+		}
+	}
+	// Servis baslamadan once secimler yerinde olsun.
+	if o.ShareSpecs != nil || o.Telemetry != "" {
+		if err := in.sys.SetPrivacy(o.ShareSpecs, o.Telemetry); err != nil {
+			return wrapSetup(setupErrService, fmt.Errorf("izin secimleri yazilamadi: %w", err))
 		}
 	}
 	if code, err := in.sys.RunCLI(cli, "service", "start"); err != nil || code != 0 {

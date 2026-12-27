@@ -840,7 +840,23 @@
     "renameHint": "The name is only a label; existing tunnel addresses do not change.",
     "editClient": "Edit client",
     "renamed": "Client renamed.",
-    "renameError": "Could not rename the client."
+    "renameError": "Could not rename the client.",
+    "specs": {
+      "toggle": "All specs",
+      "threads": "{n} threads",
+      "cores": "{n} cores",
+      "cpu": "Processor",
+      "coresThreads": "Cores / threads",
+      "memory": "Memory",
+      "disk": "Disk",
+      "gpu": "Graphics",
+      "arch": "Architecture",
+      "os": "Operating system",
+      "virtual": "Virtual environment",
+      "vm": "Virtual machine",
+      "container": "Container",
+      "updated": "Last updated"
+    }
   },
   "tokens": {
     "title": "API & Security Management",

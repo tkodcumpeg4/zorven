@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/tkodcumpeg4/zorven/shared/telemetry"
 )
 
 // Keys, `zorven config get|set|unset` icin bilinen anahtarlar (sirali).
-var Keys = []string{"server", "token", "insecure", "ca_cert", "enable_terminal", "enable_screen", "enable_deploy", "language"}
+var Keys = []string{"server", "token", "insecure", "ca_cert", "enable_terminal", "enable_screen", "enable_deploy", "share_device_specs", "telemetry", "language"}
 
 // Get, anahtarin degerini metin olarak doner.
 func (c Config) Get(key string) (string, error) {
@@ -26,6 +28,13 @@ func (c Config) Get(key string) (string, error) {
 		return strconv.FormatBool(c.EnableScreen), nil
 	case "enable_deploy":
 		return strconv.FormatBool(c.EnableDeploy), nil
+	case "share_device_specs":
+		if c.ShareDeviceSpecs == nil {
+			return "", nil // sorulmadi
+		}
+		return strconv.FormatBool(*c.ShareDeviceSpecs), nil
+	case "telemetry":
+		return c.Telemetry, nil
 	case "language":
 		return c.Language, nil
 	}
@@ -54,6 +63,18 @@ func (c *Config) Set(key, value string) error {
 		c.CACertPath = value
 	case "language":
 		c.Language = value
+	case "share_device_specs":
+		v, err := b()
+		if err != nil {
+			return err
+		}
+		c.ShareDeviceSpecs = &v
+	case "telemetry":
+		lvl, err := telemetry.ParseLevel(strings.ToLower(value))
+		if err != nil {
+			return err
+		}
+		c.Telemetry = string(lvl)
 	case "insecure", "enable_terminal", "enable_screen", "enable_deploy":
 		v, err := b()
 		if err != nil {
@@ -86,6 +107,10 @@ func (c *Config) Unset(key string) error {
 		c.Token = ""
 	case "ca_cert":
 		c.CACertPath = ""
+	case "share_device_specs":
+		c.ShareDeviceSpecs = nil
+	case "telemetry":
+		c.Telemetry = ""
 	case "language":
 		c.Language = ""
 	case "insecure":

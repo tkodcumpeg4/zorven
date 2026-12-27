@@ -361,6 +361,7 @@ const currentCmd = computed(() => {
                 <div v-if="c.ips?.length" class="mt-0.5 font-mono text-[10px] text-fg-subtle" :title="c.ips.join(', ')">
                   {{ c.ips.slice(0, 2).join(', ') }}<span v-if="c.ips.length > 2"> +{{ c.ips.length - 2 }}</span>
                 </div>
+                <ClientSpecs v-if="hasSpecs(c.specs)" :client-id="c.id" :specs="c.specs!" :at="c.specs_at" />
               </td>
               <td class="px-4 py-3" :data-label="t('clients.colStatus')">
                 <div class="flex flex-col gap-1 items-start">

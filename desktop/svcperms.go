@@ -20,6 +20,7 @@ import (
 
 	clientcfg "github.com/tkodcumpeg4/zorven/client/config"
 	"github.com/tkodcumpeg4/zorven/client/localctl"
+	"github.com/tkodcumpeg4/zorven/shared/telemetry"
 )
 
 // Servis izin anahtarlari (sistem ayarindaki enable_* alanlari).
@@ -72,7 +73,7 @@ func validatePermPatch(m map[string]bool) error {
 	}
 	for k := range m {
 		switch k {
-		case permTerminal, permScreen, permDeploy:
+		case permTerminal, permScreen, permDeploy, permSpecs, permTelemetryOff, permTelemetryCrash, permTelemetryAll:
 		default:
 			return errors.New("bilinmeyen izin anahtari: " + k)
 		}
@@ -93,7 +94,16 @@ func applyPermPatch(cfg *clientcfg.Config, m map[string]bool) (changed, deployCh
 	t := set(&cfg.EnableTerminal, permTerminal)
 	s := set(&cfg.EnableScreen, permScreen)
 	deployChanged = set(&cfg.EnableDeploy, permDeploy)
-	return t || s || deployChanged, deployChanged
+	privacy := false
+	if v, ok := m[permSpecs]; ok && (cfg.ShareDeviceSpecs == nil || *cfg.ShareDeviceSpecs != v) {
+		cfg.ShareDeviceSpecs, privacy = &v, true
+	}
+	for key, level := range map[string]telemetry.Level{permTelemetryOff: telemetry.Off, permTelemetryCrash: telemetry.Crash, permTelemetryAll: telemetry.All} {
+		if m[key] && cfg.Telemetry != string(level) {
+			cfg.Telemetry, privacy = string(level), true
+		}
+	}
+	return t || s || deployChanged || privacy, deployChanged
 }
 
 // Calisan servise degisikligi uygulama adimlari (testlerde degistirilir).

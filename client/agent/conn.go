@@ -20,6 +20,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/tkodcumpeg4/zorven/client/metrics"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/client/wgnet"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
@@ -68,6 +69,12 @@ type Agent struct {
 	IsService         bool // true ise arka plan sistem servisi olarak calisir
 	// AppKind, "desktop" ise hello'da bildirilir (masaustu uygulamasi).
 	AppKind string
+
+	// ShareSpecs, cihaz ozelliklerinin paylasimi (nil = sorulmadi, gonderilmez). cfgMu ile korunur;
+	// calisirken SetShareSpecs ile degisir.
+	ShareSpecs *bool
+	// deviceSpecs: sunucu device_specs'i onayladi (handshake). mu ile korunur.
+	deviceSpecs bool
 
 	// Version, bu ikilinin surumu (ldflags -X main.version ile gomulur).
 	// Oto-update, manifest.version bundan FARKLI ise guncelleme yapar.
@@ -656,6 +663,7 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 			}
 		}
 		a.noteAddrFail(addr)
+		countConnectFail(ctx)
 		return fmt.Errorf("baglanilamadi: %w", err)
 	}
 	defer conn.CloseNow()
@@ -665,10 +673,18 @@ func (a *Agent) connectOnce(ctx context.Context) error {
 
 	if err := a.handshake(ctx, conn); err != nil {
 		a.noteAddrFail(addr)
+		countConnectFail(ctx)
 		return fmt.Errorf("el sikismasi basarisiz: %w", err)
 	}
 
 	return a.readLoop(ctx, conn, slot.get())
+}
+
+// countConnectFail, basarisiz baglanti denemesini sayar (kapanis iptali sayilmaz).
+func countConnectFail(ctx context.Context) {
+	if ctx.Err() == nil {
+		usage.Inc("connect_fail")
+	}
 }
 
 // clientVersion, hello'da bildirilen GERCEK ikili surumu (ldflags). Bos ise "dev".
@@ -760,6 +776,7 @@ func (a *Agent) handshake(ctx context.Context, conn *websocket.Conn) error {
 	a.screenInfo = false
 	a.screenPing = false
 	a.deviceUpdate = false
+	var deviceSpecs bool
 	var wgNet, wgRelay bool
 	for _, f := range ack.Features {
 		wgNet = wgNet || f == protocol.FeatureWGNet
@@ -818,11 +835,15 @@ func (a *Agent) handshake(ctx context.Context, conn *websocket.Conn) error {
 		if f == protocol.FeatureScreenPing {
 			a.screenPing = true
 		}
+		deviceSpecs = deviceSpecs || f == protocol.FeatureDeviceSpecs
 		if f == protocol.FeatureDeviceUpdate {
 			a.deviceUpdate = true
 		}
 	}
 
+	a.mu.Lock()
+	a.deviceSpecs = deviceSpecs
+	a.mu.Unlock()
 	a.wgNet = wgNet && wgRelay && !a.NoNet
 
 	// Uzak ayarlar (F15). Yerel tavanla sinirlanarak uygulanir; yerelde
@@ -831,7 +852,14 @@ func (a *Agent) handshake(ctx context.Context, conn *websocket.Conn) error {
 
 	a.heartbeatS = ack.HeartbeatIntervalS
 	a.tunnels = ack.Tunnels
-	a.observ().onConnected(ack.Tunnels)
+	if a.observ().onConnected(ack.Tunnels) {
+		usage.Inc("reconnect")
+	} else {
+		usage.Inc("connect_ok")
+		if a.RequestedTarget != "" {
+			usage.Inc("share_open")
+		}
+	}
 	a.confirmUpdate() // yeni surum sunucuya baglandi: geri alma isaretcisini sil
 	tunnels := make([]Tunnel, 0, len(ack.Tunnels))
 	for _, tn := range ack.Tunnels {
@@ -907,8 +935,12 @@ func (a *Agent) readLoop(parent context.Context, conn *websocket.Conn, cork *cor
 	a.screen = sm
 	a.curConn, a.curCS, a.curFM = conn, cs, fm
 	a.curConnAt = time.Now()
+	sendSpecs := a.deviceSpecs
 	a.mu.Unlock()
 	go a.keepalive(ctx, conn)
+	if sendSpecs {
+		go a.sendDeviceSpecs(ctx, cs) // toplama baglantiyi geciktirmez
+	}
 
 	// refreshSessions, terminal/ekran oturumu acilip kapandiginda son emiti
 	// guncel sayilarla tekrarlar; boylece masaustu arayuzu anlik gorur.

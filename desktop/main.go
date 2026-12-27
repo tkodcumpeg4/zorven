@@ -12,6 +12,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+
+	"github.com/tkodcumpeg4/zorven/client/usage"
 )
 
 //go:embed all:frontend/dist
@@ -54,6 +56,9 @@ func main() {
 	// ornek kilidi eski surecte kalip yeni surecin hemen kapanmasina yol acmasin.
 	if waitPID > 0 {
 		waitPIDExit(waitPID, 20*time.Second)
+	}
+	if p, err := configPath(); err == nil {
+		usage.Init(usage.NewAt(usage.AppDesktop, version, p))
 	}
 	app := NewApp(hidden && trayEnabled)
 

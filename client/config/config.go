@@ -40,8 +40,24 @@ type Config struct {
 	// baslatan kullanici). Yalniz yonetici yazabilen sistem dosyasinda tutulur;
 	// kurulum/onarimda eklenir, silinmez.
 	Operators []string `json:"operators,omitempty"`
+	// ShareDeviceSpecs: donanim ozetinin (cihaz ozellikleri) panelde makinenin sahibine gosterilmesi.
+	// nil = SORULMADI = hicbir sey gonderilmez; true gonderir; false {off:true} gonderir (sunucu siler).
+	ShareDeviceSpecs *bool `json:"share_device_specs,omitempty"`
+	// Telemetry: kimliksiz kullanim/cokme raporu duzeyi ("" sorulmadi, off, crash, all).
+	Telemetry string `json:"telemetry,omitempty"`
 	// Language: CLI dili (tr/en/ja/zh). Bossa ortamdan/isletim sisteminden secilir.
 	Language string `json:"language,omitempty"`
+}
+
+// ForegroundShareSpecs, on plan (kullanici) ajani icin paylasim secimi: kullanici dosyasinda acik bir
+// secim varsa o, yoksa etkin ayar (token sistem dosyasindan geliyorsa onun degeri). nil = sorulmadi.
+func ForegroundShareSpecs(effective Config) *bool {
+	if p, err := Path(); err == nil {
+		if u, lerr := LoadFile(p); lerr == nil && u.ShareDeviceSpecs != nil {
+			return u.ShareDeviceSpecs
+		}
+	}
+	return effective.ShareDeviceSpecs
 }
 
 // AddOperator, SID'i (buyuk/kucuk harf duyarsiz tekil) Operators listesine ekler;

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -521,6 +522,7 @@ func (cs *clientSession) doLocal(ctx context.Context, req protocol.HTTPRequest, 
 			cs.log.Debug("yerel istek sunucu iptaliyle durdu", "req_id", req.ReqID, "hata", err)
 			return
 		}
+		usage.Inc("local_unreachable")
 		cs.log.Warn("yerel servise ulasilamadi",
 			"req_id", req.ReqID, "hedef", target, "hata", err)
 		// Yazim baglami iptalden ayrilir: istek govdesi kuyrugu tasinca (onFail)

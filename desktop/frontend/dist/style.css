@@ -317,3 +317,11 @@ html.light .fly-conn.on{background:linear-gradient(135deg,#DCFCE7,var(--surface)
 .fly-conn .grow{min-width:0}
 .fly-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fly-conn .btn{padding:6px 10px;font-size:12.5px;white-space:nowrap}
+
+/* Izin ekrani (consent.js) */
+.consent-wrap{position:fixed;inset:0;z-index:60;overflow-y:auto;background:var(--bg);display:flex;flex-direction:column;align-items:center;padding:44px 16px 24px}
+.consent-card{width:min(520px,100%);margin:auto}
+.cs-group{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 12px;display:flex;flex-direction:column;gap:8px}
+.cs-group legend{font-weight:600;font-size:13.5px;padding:0 4px}
+.cs-group .hint{margin:0}
+.tel-json{max-height:260px;overflow:auto;margin:0;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12px;user-select:text}

@@ -15,6 +15,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	clientcfg "github.com/tkodcumpeg4/zorven/client/config"
+	"github.com/tkodcumpeg4/zorven/client/usage"
+	"github.com/tkodcumpeg4/zorven/shared/telemetry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,6 +214,15 @@ func (winSys) SetUninstallEntry(e uninstallEntry) error {
 	return nil
 }
 
+func (winSys) SetPrivacy(share *bool, level string) error {
+	var lvl *telemetry.Level
+	if level != "" {
+		l := telemetry.Level(level)
+		lvl = &l
+	}
+	return usage.WriteChoice(clientcfg.SystemPath(), share, lvl)
+}
+
 func (winSys) DeleteUninstallEntry() error {
 	err := registry.DeleteKey(registry.LOCAL_MACHINE, arpPath)
 	if errors.Is(err, registry.ErrNotExist) {
@@ -299,7 +311,25 @@ func handleSetupCommands(args []string) (handled bool, code int) {
 func runSetupLauncher(self string) int {
 	setupLang()
 	p := realPaths()
-	if msgBox(tm("setup.confirm", p.Dir()), tm("setup.title"), mbYesNo|mbIconQ) != idYes {
+	// Izinler kurulumun basinda: yanitlanmadiysa izin penceresi ("Kur" dugmesi onayin kendisidir).
+	share, level := readPrivacy()
+	confirmed := false
+	if share == nil || level == telemetry.Unset {
+		res, err := runConsentWindow(p.Dir())
+		switch {
+		case err != nil:
+			// Pencere acilamadi (WebView yok): klasik onayla surer, izin VERILMIS SAYILMAZ.
+		case !res.OK:
+			return 0
+		default:
+			share, level, confirmed = &res.Share, res.Level, true
+			if err := writePrivacy(share, &level); err != nil {
+				msgBox(tm("setup.fail", err.Error(), setupLogPath()), tm("setup.title"), mbIconErr)
+				return 1
+			}
+		}
+	}
+	if !confirmed && msgBox(tm("setup.confirm", p.Dir()), tm("setup.title"), mbYesNo|mbIconQ) != idYes {
 		return 0
 	}
 	desk := msgBox(tm("setup.desktopShortcut"), tm("setup.title"), mbYesNo|mbIconQ) == idYes
@@ -311,6 +341,12 @@ func runSetupLauncher(self string) int {
 	}
 	params := installRunFlag + " --server " + server
 	params += operatorParam()
+	if share != nil {
+		params += " --share-specs " + strconv.FormatBool(*share)
+	}
+	if level != telemetry.Unset {
+		params += " --telemetry " + string(level)
+	}
 	if desk {
 		params += " --desktop-shortcut"
 	}
@@ -378,7 +414,13 @@ func runInstallHelper(args []string) int {
 	}
 	defer os.Remove(cliPath)
 	w.Log("kurulum basladi: surum %s, cli %s, sunucu %s", version, cliVer, server)
+	shareSpecs, lvl, _ := parsePrivacy(argValue(args, "--share-specs"), argValue(args, "--telemetry"))
+	telemetryArg := ""
+	if lvl != nil {
+		telemetryArg = string(*lvl)
+	}
 	err = in.Install(setupParams{
+		ShareSpecs: shareSpecs, Telemetry: telemetryArg,
 		Self: self, CLISrc: cliPath, Version: version, Server: server,
 		TokenFile: tf, OperatorSID: op, DesktopShortcut: hasArg(args, "--desktop-shortcut"),
 	})

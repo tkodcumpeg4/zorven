@@ -162,6 +162,11 @@ type Session struct {
 	// features, el sikismada pazarlanan (hello_ack ile yankilanan) yetenekler.
 	features []string
 
+	// deviceSpecs, istemci FeatureDeviceSpecs pazarladiysa true. onDeviceSpecs: ozeti yazan kanca (Handler kurar).
+	deviceSpecs        bool
+	onDeviceSpecs      func(ctx context.Context, m protocol.DeviceSpecs)
+	lastDeviceSpecsAt  time.Time
+	lastDeviceSpecsOff bool // son islenen mesaj Off muydu
 	// deviceUpdate: istemci device_update'i ilan etti ve sunucu onayladi;
 	// onDeviceUpdate cihaz kaydini gunceller (Handler kurar). lastDevUpd, hiz siniri.
 	deviceUpdate   bool
@@ -475,6 +480,16 @@ func (s *Session) handleControl(ctx context.Context, data []byte) error {
 
 	case protocol.TypePostureReport, protocol.TypeDeviceCertRequest:
 		return nil // acik surumde durus/cihaz sertifikasi pazarlanmaz: yok say
+
+	case protocol.TypeDeviceSpecs:
+		if !s.deviceSpecs {
+			return nil // pazarlanmadi: yok say
+		}
+		var m protocol.DeviceSpecs
+		if err := json.Unmarshal(data, &m); err != nil {
+			return err
+		}
+		s.handleDeviceSpecs(ctx, m)
 
 	case protocol.TypeDeviceUpdate:
 		// Yalniz pazarlandiysa; hiz siniri (en fazla 5 sn'de bir) yazma yukunu sinirlar.

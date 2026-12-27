@@ -130,6 +130,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	sess := NewSession(sessionID, client.ID, client.Name, r.RemoteAddr, conn, h.Log)
 	sess.TenantID = client.TenantID
 	sess.UserID = client.UserID
+	sess.onDeviceSpecs = func(ctx context.Context, m protocol.DeviceSpecs) {
+		h.recordDeviceSpecs(ctx, sess, m)
+	}
 
 	sess.onDeviceUpdate = func(ctx context.Context, upd protocol.DeviceUpdate) {
 		// Hello ile ayni sinirlar: cihaz guncellemesi de DB'ye yazilir.
@@ -391,6 +394,10 @@ func (h *Handler) handshake(ctx context.Context, s *Session) error {
 		if f == protocol.FeatureUDPProbe {
 			s.SetUDPProbe(true)
 			enabled = append(enabled, protocol.FeatureUDPProbe)
+		}
+		if f == protocol.FeatureDeviceSpecs && h.deviceSpecsStore() != nil && s.TenantID != "" {
+			s.deviceSpecs = true
+			enabled = append(enabled, protocol.FeatureDeviceSpecs)
 		}
 		if f == protocol.FeatureDeviceUpdate {
 			s.deviceUpdate = true

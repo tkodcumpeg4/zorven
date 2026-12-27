@@ -840,7 +840,23 @@
     "renameHint": "Ad yalnız görünen addır; var olan tünel adresleri değişmez.",
     "editClient": "İstemciyi düzenle",
     "renamed": "İstemci adı değiştirildi.",
-    "renameError": "Ad değiştirilemedi."
+    "renameError": "Ad değiştirilemedi.",
+    "specs": {
+      "toggle": "Tüm özellikler",
+      "threads": "{n} iş parçacığı",
+      "cores": "{n} çekirdek",
+      "cpu": "İşlemci",
+      "coresThreads": "Çekirdek / iş parçacığı",
+      "memory": "Bellek",
+      "disk": "Disk",
+      "gpu": "Ekran kartı",
+      "arch": "Mimari",
+      "os": "İşletim sistemi",
+      "virtual": "Sanal ortam",
+      "vm": "Sanal makine",
+      "container": "Konteyner",
+      "updated": "Son güncelleme"
+    }
   },
   "tokens": {
     "title": "API & Güvenlik Yönetimi",

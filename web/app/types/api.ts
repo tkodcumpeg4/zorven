@@ -128,6 +128,22 @@ export interface Client {
   last_metrics?: Metrics     // en son BİLİNEN metrikler (offline iken de dolu)
   shells?: ClientShell[]     // opsiyonel: cihazdaki kullanılabilir kabuklar
   default_shell?: string     // opsiyonel: varsayılan kabuk kimliği
+  specs?: DeviceSpecs        // donanim ozeti; istemci paylasmiyorsa yok
+  specs_at?: string          // ozetin son guncellenme ani (RFC 3339)
+}
+
+// Donanim ozeti (shared/protocol/device_specs.go). Okunamayan alan bos/0 kalir.
+export interface DeviceSpecs {
+  os_name?: string
+  os_version?: string
+  arch?: string
+  cpu_model?: string
+  cpu_threads?: number
+  cpu_cores?: number
+  memory_total_mb?: number
+  disk_total_gb?: number
+  gpus?: string[]
+  virtual?: 'vm' | 'container' | ''
 }
 
 // Device, istemci kaydı + kalıcı cihaz bilgisi + canlı durum (F14).

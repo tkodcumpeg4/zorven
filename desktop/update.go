@@ -29,6 +29,7 @@ import (
 
 	"github.com/minio/selfupdate"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/updatesig"
 )
 
@@ -305,6 +306,13 @@ func (a *App) InstallUpdate() string {
 	}()
 
 	msg := a.installUpdate(ctx)
+	switch {
+	case msg == "":
+		usage.Inc("update_ok")
+		usage.Flush()
+	case ctx.Err() == nil && msg != tm("upd.latest"):
+		usage.Inc("update_fail")
+	}
 	if msg != "" {
 		a.log.Warn("guncelleme basarisiz", "hata", msg)
 		a.emitProgress("error", 0, 0)

@@ -10,6 +10,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/tkodcumpeg4/zorven/client/config"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
+	"github.com/tkodcumpeg4/zorven/client/usage"
+	"github.com/tkodcumpeg4/zorven/shared/telemetry"
 )
 
 // maskSecret, token'i gosterim icin kisaltir (asla tam yazilmaz).
@@ -79,6 +81,12 @@ func effectiveConfig() cfgView {
 	add("enable_terminal", fmt.Sprint(cfg.EnableTerminal), fromFile(!cfg.EnableTerminal))
 	add("enable_screen", fmt.Sprint(cfg.EnableScreen), fromFile(!cfg.EnableScreen))
 	add("enable_deploy", fmt.Sprint(cfg.EnableDeploy), fromFile(!cfg.EnableDeploy))
+	shareVal := ""
+	if s := config.ForegroundShareSpecs(cfg); s != nil {
+		shareVal = fmt.Sprint(*s)
+	}
+	add("share_device_specs", shareVal, fromFile(shareVal == ""))
+	add("telemetry", cfg.Telemetry, fromFile(cfg.Telemetry == ""))
 	if e := strings.TrimSpace(os.Getenv("ZORVEN_LANG")); e != "" {
 		add("language", e, "env")
 	} else {
@@ -126,6 +134,10 @@ func validateConfigValue(key, value string) error {
 		if value != "" && i18n.Normalize(value) == "" {
 			return errors.New(i18n.T("v3.cfg.err.lang", value))
 		}
+	case "telemetry":
+		if _, err := telemetry.ParseLevel(strings.ToLower(value)); err != nil {
+			return errors.New(i18n.T("tel.err.level", value))
+		}
 	case "ca_cert":
 		if value != "" {
 			if st, err := os.Stat(value); err != nil || st.IsDir() {
@@ -155,6 +167,10 @@ func mutateConfig(system bool, key string, fn func(*config.Config) error, liveMs
 	}
 	if err := config.SaveFile(p, cfg); err != nil {
 		return err
+	}
+	// Toplama izni kalktiysa sayac durumu hemen silinir.
+	if key == "telemetry" && cfg.Telemetry != string(telemetry.Crash) && cfg.Telemetry != string(telemetry.All) {
+		usage.NewAt(usage.AppCLI, version, p).Purge()
 	}
 	fmt.Fprintln(outW, i18n.T("v3.cfg.saved", p))
 	if liveMsg {

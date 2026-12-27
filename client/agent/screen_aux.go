@@ -30,7 +30,7 @@ func (a *Agent) helloFeatures() []string {
 	if !a.NoFileTransfer {
 		f = append(f, protocol.FeatureScreenFiles)
 	}
-	f = append(f, protocol.FeatureUDPProbe, protocol.FeatureHTTPTrailers)
+	f = append(f, protocol.FeatureUDPProbe, protocol.FeatureHTTPTrailers, protocol.FeatureDeviceSpecs)
 	if a.apps != nil && a.apps.Available() {
 		f = append(f, protocol.FeatureDeploy)
 	}

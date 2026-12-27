@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"github.com/tkodcumpeg4/zorven/shared/protocol"
 )
 
@@ -107,6 +108,7 @@ func (cs *clientSession) handleStreamOpen(m protocol.StreamOpen) {
 	defer endDial()
 	conn, err := streamDialContext(dctx, network, addr, streamDialTimeout)
 	if err != nil {
+		usage.Inc("local_unreachable")
 		cs.sendStreamAck(m.ReqID, protocol.CodeLocalUnreachable, "yerel hedefe baglanilamadi: "+err.Error())
 		return
 	}

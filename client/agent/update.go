@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tkodcumpeg4/zorven/client/i18n"
+	"github.com/tkodcumpeg4/zorven/client/usage"
 	"io"
 	"net/http"
 	"os"
@@ -201,6 +202,7 @@ func (a *Agent) maybeUpdate(ctx context.Context, reason string) {
 	// Ertelemeden ONCE indir; bekleme sirasinda surum degisse de dosya dogrulanmis kalir.
 	tmp, gotSum, err := a.downloadToFile(ctx, "/bin/"+f.Name, dirOf(exePath), 200<<20)
 	if err != nil {
+		usage.Inc("update_fail")
 		a.Log.Warn("guncelleme: indirme basarisiz", "hata", err)
 		if forced {
 			a.setUpdateErr(fmt.Errorf("indirme basarisiz: %w", err))
@@ -209,6 +211,7 @@ func (a *Agent) maybeUpdate(ctx context.Context, reason string) {
 	}
 	defer os.Remove(tmp)
 	if gotSum != f.SHA256 {
+		usage.Inc("update_fail")
 		a.Log.Warn("guncelleme: sha256 uyusmuyor, iptal", "beklenen", f.SHA256, "alinan", gotSum)
 		if forced {
 			a.setUpdateErr(fmt.Errorf("indirilen dosya dogrulanamadi (sha256)"))
@@ -223,12 +226,15 @@ func (a *Agent) maybeUpdate(ctx context.Context, reason string) {
 	// (acilista onaylanmazsa geri konur, bkz. update_apply.go).
 	oldPath, err := applyUpdateFile(tmp, exePath)
 	if err != nil {
+		usage.Inc("update_fail")
 		a.Log.Error("guncelleme: uygulanamadi", "hata", err)
 		if forced {
 			a.setUpdateErr(fmt.Errorf("uygulanamadi (yonetici/root yetkisi gerekebilir): %w", err))
 		}
 		return
 	}
+	usage.Inc("update_ok")
+	usage.Flush() // yeniden baslatma sureci degistirir
 	_ = os.Remove(badPath(exePath))
 	_ = writeMarker(exePath, updateMarker{From: a.Version, To: m.Version, OldPath: oldPath, At: time.Now().UTC().Format(time.RFC3339)})
 	a.Log.Info("guncelleme uygulandi, yeniden baslatiliyor", "surum", m.Version)
