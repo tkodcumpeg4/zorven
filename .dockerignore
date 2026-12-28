@@ -28,3 +28,6 @@ deploy/certs
 *.exe
 *.log
 extracted_exe_icon.png
+
+# Self-host: surumden indirilen istemci dosyalari (README adim 5)
+deploy/clients/

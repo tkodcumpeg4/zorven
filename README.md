@@ -1,30 +1,64 @@
-# Zorven
+<p align="center">
+  <a href="https://zorven.app/en/"><img src="docs/logo.svg" alt="Zorven" width="96" height="96"></a>
+</p>
 
-**Zorven publishes a service running on your computer or server at a secure public HTTPS address with one command.** It is a self-hostable, open-source alternative to ngrok and Cloudflare Tunnel, with a built-in security layer, private networking and remote access.
+<h1 align="center">Zorven</h1>
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg)](https://go.dev)
+<p align="center">
+  <strong>Publish a service running on your computer or server at a secure public HTTPS address with one command.</strong><br>
+  Self-hostable, open-source tunnels with a built-in security layer, private networking and remote access.
+</p>
 
+<p align="center">
+  <a href="https://github.com/tkodcumpeg4/zorven/releases/latest"><img src="https://img.shields.io/github/v/release/tkodcumpeg4/zorven?label=release&color=059669" alt="Latest release"></a>
+  <a href="https://github.com/tkodcumpeg4/zorven/actions/workflows/test.yml"><img src="https://github.com/tkodcumpeg4/zorven/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0"></a>
+  <a href="https://go.dev"><img src="https://img.shields.io/badge/Go-1.26+-00ADD8.svg" alt="Go 1.26+"></a>
+</p>
+
+<p align="center">
+  <a href="https://zorven.app/en/">Website</a> ·
+  <a href="https://zorven.app/en/docs">Docs</a> ·
+  <a href="https://github.com/tkodcumpeg4/zorven/releases/latest">Downloads</a> ·
+  <a href="#self-host">Self-host</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+Zorven is an alternative to ngrok, Cloudflare Tunnel and Pangolin that you can run on your own server.
 No port forwarding, no static IP, no firewall changes: the client only makes an
 outbound connection, so it works behind CGNAT, home routers and corporate firewalls.
 
-## 30-second example
+## Quick start
+
+You need a Zorven server: [host your own](#self-host), or use the hosted service at
+[zorven.app](https://zorven.app/en/), which has a free plan. Then, on the machine that runs your app:
 
 ```bash
-# 1. Install the client (from your Zorven server)
-curl -fsSL https://<your-server>/install.sh | sudo bash
+# 1. Download the client (Linux x86-64 here; other platforms are under "Clients")
+curl -fsSL -o zorven https://github.com/tkodcumpeg4/zorven/releases/latest/download/zorven-linux-amd64
+sudo install -m 755 zorven /usr/local/bin/zorven
 
-# 2. Save your token once (create it in the dashboard)
+# 2. Point it at your own server (skip this for the hosted service, it is the default)
+zorven config set-server yourdomain.com:443
+
+# 3. Save your client token once (create it in the dashboard)
 zorven authtoken zrv_live_...
 
-# 3. Publish the app running on port 3000
+# 4. Publish the app running on port 3000
 zorven 3000
 ```
 
 The client prints the public address, for example:
 
 ```text
-Forwarding  https://myapp--acme.yourdomain.com  ->  http://localhost:3000
+Public URL:   https://laptop-3000--acme.yourdomain.com
+```
+
+**Always on.** To keep tunnels running after a reboot, install the client as a background service
+instead. The installer asks for your token, and you add tunnels from the dashboard:
+
+```bash
+curl -fsSL https://<your-server>/install.sh | sudo bash
 ```
 
 Other shapes of the same idea:
@@ -107,7 +141,7 @@ the inside, nothing needs to be forwarded or opened on your router or firewall.
 - CLI with background service, self-update and an interactive `zorven settings` screen; desktop app (Windows, macOS, Linux)
 - Dashboard in English and Turkish; REST API with OpenAPI spec; SDKs for Go, Node.js and Python (`sdk/`)
 
-## Self-host in 5 minutes
+## Self-host
 
 You need a VPS with a public IP, a domain, and Docker with the Compose plugin.
 
@@ -122,22 +156,69 @@ For webmail also add an MX record for `mail.yourdomain.com` plus SPF, DKIM and D
 ```bash
 git clone https://github.com/tkodcumpeg4/zorven.git
 cd zorven/deploy
-cp .env.example .env     # set PLATFORM_DOMAIN, ADMIN_KEY, ACME_EMAIL,
-                         # POSTGRES_PASSWORD, BETTER_AUTH_SECRET (openssl rand -hex 32)
-mkdir -p certs           # bootstrap certificate; ACME takes over for real domains
+cp .env.example .env
+
+# generate the secrets
+sed -i \
+  -e "s|^ADMIN_KEY=.*|ADMIN_KEY=zrv_admin_$(openssl rand -hex 8)_$(openssl rand -hex 32)|" \
+  -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
+  -e "s|^BETTER_AUTH_SECRET=.*|BETTER_AUTH_SECRET=$(openssl rand -hex 32)|" .env
+
+# then set PLATFORM_DOMAIN, ACME_EMAIL and SMTP_FROM to your own values
+nano .env
+
+# temporary self-signed certificate, replaced in step 4
+mkdir -p certs
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=yourdomain.com" \
   -keyout certs/server.key -out certs/server.crt
+
 docker compose up -d
 ```
 
-**4. First account and first tunnel.** Open `https://panel.yourdomain.com`, sign up (each new
-account gets its own organization), create a client token in the dashboard, then connect a client.
-Platform administration (the Platform page, all tenants) uses the `ADMIN_KEY` from your `.env`:
+The first start builds the images, so it takes a few minutes.
+
+**4. TLS certificate.** The dashboard and all `*.yourdomain.com` tunnel addresses use the certificate
+in `deploy/certs`, and clients refuse to connect until it is a trusted one. Get a wildcard certificate
+with any ACME client that supports the DNS challenge, for example [acme.sh](https://github.com/acmesh-official/acme.sh)
+(shown with Cloudflare DNS; other providers have their own `--dns` name):
 
 ```bash
-zorven authtoken zrv_live_... && zorven config set-server yourdomain.com:443
-zorven 3000
+export CF_Token="..."
+acme.sh --issue --server letsencrypt --dns dns_cf -d yourdomain.com -d '*.yourdomain.com'
+acme.sh --install-cert -d yourdomain.com \
+  --fullchain-file "$PWD/certs/server.crt" --key-file "$PWD/certs/server.key"
 ```
+
+The server picks up the new files without a restart, also on renewal. Custom domains you add in the
+dashboard get their own certificates automatically.
+
+**5. Add the client files.** Your server hands out the client through `install.sh`, but a fresh
+install has no client files yet. Copy them from the latest release:
+
+```bash
+mkdir -p clients && cd clients
+base=https://github.com/tkodcumpeg4/zorven/releases/latest/download
+for f in SHA256SUMS manifest.json manifest.json.sig \
+  zorven-linux-amd64 zorven-linux-arm64 zorven-linux-arm \
+  zorven-darwin-amd64 zorven-darwin-arm64 \
+  zorven-windows-amd64.exe zorven-windows-arm64.exe \
+  wintun-amd64.dll wintun-arm64.dll wintun-LICENSE.txt; do
+  curl -fsSLO "$base/$f"
+done
+sha256sum -c --ignore-missing SHA256SUMS
+cd ..
+bash ../scripts/ops/upload-client-bins.sh clients
+```
+
+Repeat this step after a new release to update your clients.
+
+**6. First account and first tunnel.** Open `https://panel.yourdomain.com`, sign up (each new
+account gets its own organization), confirm your e-mail address and create a client token. The
+confirmation mail is sent by the bundled mail service, so outbound port 25 must be open at your
+provider. Then connect a client as shown in
+[Quick start](#quick-start).
+
+Platform administration (the Platform page, all tenants) uses the `ADMIN_KEY` from your `.env`.
 
 Optional settings (Secret Vault key `ZORVEN_SECRET_KEY`, OAuth logins, Geo database via
 `scripts/geo-update.sh`, IP lists) are documented inline in
@@ -147,15 +228,15 @@ Protocol and transport details: [docs/protokol-uyumluluk.md](docs/protokol-uyuml
 
 ## Clients
 
-```bash
-# Linux / macOS
-curl -fsSL https://<your-server>/install.sh | sudo bash
-```
+| Platform | Install |
+|---|---|
+| Linux, macOS (background service) | `curl -fsSL https://<your-server>/install.sh \| sudo bash` |
+| Windows (PowerShell, background service) | `irm https://<your-server>/install.ps1 \| iex` |
+| Manual download | [Latest release](https://github.com/tkodcumpeg4/zorven/releases/latest): CLI for Linux, macOS and Windows, Windows installer, Linux desktop app |
 
-```powershell
-# Windows (PowerShell)
-irm https://<your-server>/install.ps1 | iex
-```
+The attached files are the official builds, the same ones served at
+[zorven.app/en/download](https://zorven.app/en/download). Check them against `SHA256SUMS`. The Windows
+and macOS files are not code-signed yet, so the operating system may show a warning.
 
 Handy commands: `zorven status`, `zorven up` (run as a background service, start at boot),
 `zorven update`, `zorven settings`. The desktop app (Wails) lives in `desktop/` and offers
@@ -164,18 +245,29 @@ Build the client yourself with `cd client && go build -o zorven .`
 
 ## Comparison
 
-| | Zorven | ngrok | Cloudflare Tunnel | Tailscale |
-|---|---|---|---|---|
-| Self-hostable server | Yes | No | No | - |
-| Server and clients open source | Yes (AGPLv3) | - | - | - |
-| Custom domains | Yes | Yes | Yes | - |
-| Raw TCP / UDP tunnels | Yes | - | - | - |
-| Private network between devices | Yes | - | - | Yes |
-| WAF / bot protection | Built in | - | Yes (Cloudflare edge) | - |
-| Remote terminal / screen sharing | Yes | - | - | - |
+How the self-hosted editions differ. Checked against each project's documentation on 2026-12-28.
 
-Competitor cells are a conservative summary and change over time; check their docs.
-A dash means we are not claiming anything for that cell (not offered, or not verified).
+| | Zorven | Pangolin | NetBird |
+|---|---|---|---|
+| Main focus | Publishing services | Publishing services | Device-to-device network |
+| License | AGPL-3.0 open core | AGPL-3.0 community edition, commercial enterprise edition | BSD-3-Clause; server components AGPL-3.0 |
+| Raw TCP / UDP | Yes, from the dashboard | Yes, needs a config flag, a Traefik entry point and a restart | Yes (reverse proxy, beta) |
+| Private network | WireGuard, direct or relayed | WireGuard, peer to peer | WireGuard mesh, with exit nodes and IPv6 |
+| WAF and bot protection | Built in | See their docs | Not in the reverse proxy docs |
+| Request inspector with replay | Yes | Not verified | Access logs only |
+| Remote access in the browser | Terminal, screen sharing, file transfer | SSH, RDP, VNC | SSH, RDP, VNC |
+| Mobile apps | No | See their docs | Android, iOS |
+| Maturity | New, small community | 24,000+ GitHub stars | 32,000+ GitHub stars |
+
+If your main need is a mesh between many devices, or phones, NetBird is the better fit. ngrok and
+Cloudflare Tunnel solve the same publishing problem, but their public endpoint is their own service
+and you can't host it yourself. Longer comparisons:
+[ngrok](https://zorven.app/en/ngrok-alternative),
+[Cloudflare Tunnel](https://zorven.app/en/cloudflare-tunnel-alternative),
+[Pangolin](https://zorven.app/en/compare/zorven-vs-pangolin).
+
+**Current limits:** a single request body can be up to 32 MB, the private network is IPv4 only, and
+there is no mobile app.
 
 ## Build from source
 
@@ -199,38 +291,21 @@ cd ../web && npm install && cd .. && bash scripts/build-dashboard.sh   # runs `n
 
 ## Open core
 
-This repository contains the complete tunneling product under the **AGPL-3.0**: server,
-clients, SDKs, dashboard, webmail and remote access, fully functional and unlimited for
-self-hosting, with no feature gates or quotas. See [docs/OPEN-CORE.md](docs/OPEN-CORE.md)
-for the exact split.
+This repository is the complete tunneling product under **AGPL-3.0**: server, clients, SDKs,
+dashboard, webmail and remote access, with no feature gates or quotas when you host it yourself.
 
-## Enterprise
+A few extras for running Zorven as a paid multi-tenant service are **not** in this repository and are
+licensed commercially. The main ones:
 
-Running Zorven as a paid, multi-tenant service needs a few extras that are
-distributed separately under a commercial license and are **not** part of this
-repository:
-
-- Billing, plan and subscription enforcement (including trials and add-on requests)
-- Multi-node high availability (clustering)
-- OIDC single sign-on (SSO)
-- Audit log
-- Log export to external systems (SIEM sinks)
-- Zero-trust access conditions (2FA and source-network conditions)
-- Service accounts (machine identities)
-- Plan-based log retention
-- Per-plan short-name quota and suspension of names after a plan downgrade
-- Device tags (metadata labels on devices)
-- Enterprise identity: per-tenant OIDC/SAML identity provider, group-to-role mapping, enforced SSO, IdP sign-in for tunnel visitors
-- Tenant certificate authority and device client certificates (device mTLS, signed device posture)
-- Device posture conditions, time-window policies and mid-session re-evaluation; policy-derived private network access control and its access log
-- Suspicious-email tracking (disposable-domain and random-looking address detection with a risk score) and periodic email re-verification
-- Platform user list (platform console Users tab with risk badges, filters, CSV export and forced re-verification)
-- Platform plan management (changing a tenant's plan; plan labels in the platform console)
+- Billing, plans and subscriptions
+- Multi-node high availability
+- Enterprise sign-in (OIDC and SAML) with group mapping
+- Audit log and log export to external systems
+- Zero-trust conditions, device certificates and device posture
+- Service accounts
 - Zorven Apps (deploying Docker apps to your own machine through the client)
-- Hosted marketing site and billing screens
 
-The core defines the integration seams as interfaces; without the commercial
-layer everything runs unlimited on a single node.
+[docs/OPEN-CORE.md](docs/OPEN-CORE.md) has the exact split.
 
 ## Third-party data
 

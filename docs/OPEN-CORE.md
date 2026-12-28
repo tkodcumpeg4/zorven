@@ -31,6 +31,13 @@ separate, private codebase.
 | Log export to external systems (SIEM sinks) | | yes |
 | Zero-trust access conditions (2FA, source-network conditions) | | yes |
 | Service accounts | | yes |
+| Enterprise identity: per-tenant OIDC/SAML identity provider, group-to-role mapping, enforced SSO, IdP sign-in for tunnel visitors | | yes |
+| Tenant certificate authority and device client certificates (device mTLS, signed device posture) | | yes |
+| Device posture conditions, time-window policies, mid-session re-evaluation, policy-derived private network access control and its access log | | yes |
+| Zorven Apps (deploying Docker apps to your own machine through the client) | | yes |
+| Suspicious-email tracking and periodic e-mail re-verification | | yes |
+| Platform user list (risk badges, filters, CSV export, forced re-verification) | | yes |
+| Hosted marketing site | | yes |
 | Plan-based log retention | | yes |
 | Short-name quota per plan and suspension of names when a plan is downgraded | | yes |
 | Device tags | | yes |

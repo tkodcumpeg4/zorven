@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Self-hosting instructions: the `ADMIN_KEY` format, the wildcard certificate step and the client files a fresh install needs were missing or wrong, so following the README did not produce a working server.
+
 ## [0.5.4] - 2026-12-27
 
 ### Changed

@@ -91,3 +91,6 @@ server/webdist/*
 deploy/kurulum-bilgileri.txt
 .planning/
 
+
+# Self-host: surumden indirilen istemci dosyalari (README adim 5)
+deploy/clients/
