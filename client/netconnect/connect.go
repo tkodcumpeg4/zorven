@@ -167,7 +167,7 @@ func statusError(code int, err error) error {
 	case http.StatusForbidden:
 		return errors.New("erisim reddedildi (token kapsami veya plan)")
 	case http.StatusPaymentRequired:
-		return errors.New("ozel ag bu planda yok (Team+)")
+		return errors.New("ozel ag bu planda yok")
 	case http.StatusNotFound:
 		return errors.New("ozel kaynak bulunamadi veya erisim yetkiniz yok")
 	case http.StatusServiceUnavailable:

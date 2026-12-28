@@ -144,6 +144,13 @@ func (e *Exchange) BindContext(ctx context.Context) { e.ctx = ctx }
 // Head, yanit basliginin bekleneceği kanal. Tam olarak bir deger alir.
 func (e *Exchange) Head() <-chan ResponseHead { return e.head }
 
+// responseComplete, ajanin yaniti (govdesiyle birlikte) bitirip bitirmedigi.
+func (e *Exchange) responseComplete() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.closed
+}
+
 // Body, yanit govdesi akisi.
 func (e *Exchange) Body() io.Reader { return e }
 

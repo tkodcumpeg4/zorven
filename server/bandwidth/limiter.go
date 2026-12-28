@@ -233,3 +233,33 @@ func (tw *ThrottledWriter) Flush() {
 		f.Flush()
 	}
 }
+
+// ThrottledReader, istek govdesini (yukleme) kiracinin hizinda okur. Bekleme
+// okumadan SONRADIR: okunan bayt kadar jeton harcanir, geri basinc TCP/H2 ile
+// gonderene yansir.
+type ThrottledReader struct {
+	ctx context.Context
+	r   io.ReadCloser
+	lim *rate.Limiter
+}
+
+func NewThrottledReader(ctx context.Context, r io.ReadCloser, lim *rate.Limiter) *ThrottledReader {
+	return &ThrottledReader{ctx: ctx, r: r, lim: lim}
+}
+
+func (tr *ThrottledReader) Read(p []byte) (int, error) {
+	if tr.lim != nil {
+		if b := tr.lim.Burst(); b > 0 && len(p) > b {
+			p = p[:b]
+		}
+	}
+	n, err := tr.r.Read(p)
+	if n > 0 && tr.lim != nil {
+		if werr := tr.lim.WaitN(tr.ctx, n); werr != nil {
+			return n, werr
+		}
+	}
+	return n, err
+}
+
+func (tr *ThrottledReader) Close() error { return tr.r.Close() }

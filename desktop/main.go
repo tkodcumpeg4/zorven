@@ -120,12 +120,7 @@ func main() {
 		// macOS'ta tepsi olmadigi icin (bkz. tray_darwin.go) normal kapanir —
 		// aksi halde uygulama kapatilamaz hale gelirdi.
 		OnBeforeClose: func(_ context.Context) bool {
-			// Tepsi yoksa (macOS) veya "tepsiye gizle" ayari kapaliysa normal kapan.
-			if !trayEnabled || !app.hideToTrayEnabled() {
-				return false
-			}
-			app.toTray()
-			return true
+			return app.beforeClose(trayEnabled, app.toTray)
 		},
 
 		Windows: &windows.Options{

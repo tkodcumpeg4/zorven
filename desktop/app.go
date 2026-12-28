@@ -63,6 +63,7 @@ type App struct {
 
 	visible     atomic.Bool // pencere gorunur mu (telemetri duraklatma)
 	startHidden bool
+	quitting    atomic.Bool // kullanici acikca cikis istedi: OnBeforeClose engellemesin
 
 	traffic trafficStats
 	upd     updateState

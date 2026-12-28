@@ -142,6 +142,7 @@ type progressBody struct {
 	// bakmak yetmez: ajana yazim zaman asimi (context.DeadlineExceeded) da
 	// Timeout() true doner ve yanlislikla 408 sayilirdi.
 	timedOut bool
+	last     time.Time // son Read'in dondugu an
 }
 
 func newProgressBody(body io.ReadCloser, rc *http.ResponseController, d time.Duration, min int64) *progressBody {
@@ -153,10 +154,18 @@ func newProgressBody(body io.ReadCloser, rc *http.ResponseController, d time.Dur
 }
 
 func (b *progressBody) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
 	if b.off {
-		return n, err
+		return b.r.Read(p)
 	}
+	// Okumalar arasinda BIZ bekledik (yerel servis yavas: kredi, ya da plan hizi):
+	// bu sure ziyaretcinin sucu degil, pencere yeniden baslar. 1 bayt/sn gonderen
+	// ziyaretcide bekleme Read'in ICINDEDIR; o korunmaya devam eder.
+	if !b.last.IsZero() && !b.cleared && time.Since(b.last) > b.d/60 {
+		b.sinceExt = 0
+		_ = b.rc.SetReadDeadline(time.Now().Add(b.d))
+	}
+	n, err := b.r.Read(p)
+	b.last = time.Now()
 	if n > 0 && !b.cleared {
 		b.sinceExt += int64(n)
 		if b.sinceExt >= b.min {

@@ -13,12 +13,12 @@ import (
 	"github.com/tkodcumpeg4/zorven/server/reqlog"
 )
 
-// Akis B1: uzunlugu bilinmeyen (chunked / gRPC) istek govdesi gercek okunan
-// baytlarla sayilir; bilinen uzunlukta sayac kurulmaz (bytes_in = ContentLength).
-func TestCountUnknownLenBody(t *testing.T) {
+// Akis B1: istek govdesi gercek okunan baytlarla sayilir. Bildirilen
+// Content-Length'e guvenilmez: govdesini yollamayan istek kotadan yemez.
+func TestCountBody(t *testing.T) {
 	r := httptest.NewRequest("POST", "/", io.NopCloser(strings.NewReader("0123456789")))
 	r.ContentLength = -1
-	cb := countUnknownLenBody(r)
+	cb := countBody(r)
 	if cb == nil {
 		t.Fatal("sayac kurulmadi")
 	}
@@ -28,13 +28,19 @@ func TestCountUnknownLenBody(t *testing.T) {
 	}
 
 	r2 := httptest.NewRequest("POST", "/", strings.NewReader("abc"))
-	if countUnknownLenBody(r2) != nil {
-		t.Fatal("bilinen uzunlukta sayac kurulmamali")
+	r2.ContentLength = 1 << 40
+	cb2 := countBody(r2)
+	if cb2 == nil {
+		t.Fatal("bilinen uzunlukta da sayac kurulmali")
+	}
+	_, _ = io.ReadAll(r2.Body)
+	if cb2.n.Load() != 3 {
+		t.Fatalf("bildirilen uzunluk degil okunan bayt sayilmali: %d", cb2.n.Load())
 	}
 	r3 := httptest.NewRequest("GET", "/", nil)
 	r3.ContentLength = -1
 	r3.Body = http.NoBody
-	if countUnknownLenBody(r3) != nil {
+	if countBody(r3) != nil {
 		t.Fatal("govdesiz istekte sayac kurulmamali")
 	}
 }
@@ -55,7 +61,7 @@ func TestRecordWithIDChunkedBytesIn(t *testing.T) {
 	r := httptest.NewRequest("POST", "/x", strings.NewReader("hello world"))
 	r.ContentLength = -1
 	rec := &recorder{ResponseWriter: httptest.NewRecorder(), status: 200}
-	rec.in = countUnknownLenBody(r)
+	rec.in = countBody(r)
 	io.Copy(io.Discard, r.Body)
 	h.recordWithID("t1", "ten", false, r, rec, time.Now(), "")
 	if l := h.ReqLog.List(10, ""); len(l) != 1 || l[0].BytesIn != 11 {

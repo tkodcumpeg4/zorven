@@ -931,10 +931,13 @@ func (s *Session) SendRequest(ctx context.Context, req protocol.HTTPRequest) (*E
 	return e, nil
 }
 
-// ErrBodyTooLarge, govde protocol.MaxBodyBytes sinirini astiginda doner.
+// ErrBodyTooLarge, istek govdesi kredisini bilmeyen (eski) ajanda govde
+// protocol.MaxBodyBytes sinirini astiginda doner.
 var ErrBodyTooLarge = errors.New("govde sinir asimi")
 
 // StreamRequestBody, istek govdesini parca parca binary cerceve olarak istemciye aktarir.
+// Ajan istek govdesi kredisini kabul ettiyse toplam boyut siniri yoktur (bellek
+// pencereyle sinirli); eski ajanda protocol.MaxBodyBytes tavani gecerlidir.
 func (s *Session) StreamRequestBody(ctx context.Context, reqID uint64, body io.ReadCloser) error {
 	return s.streamRequestBody(ctx, reqID, body, protocol.MaxBodyBytes)
 }
@@ -953,24 +956,29 @@ func (s *Session) streamRequestBody(ctx context.Context, reqID uint64, body io.R
 	// Istek govdesi kredisi (body_credit): ajan pencereyi verdikce gonder.
 	// Beklerken ziyaretciden okunmaz; geri basinc TCP/H2 ile ziyaretciye yansir.
 	var credit *reqBodyCredit
-	if e, ok := s.lookupExchange(reqID); ok {
-		credit = e.reqCredit
+	ex, ok := s.lookupExchange(reqID)
+	if ok {
+		credit = ex.reqCredit
 	}
 
-	var limited io.Reader = body
-	if max > 0 {
-		limited = io.LimitReader(body, max+1)
-	}
 	buf := make([]byte, protocol.BodyChunkSize)
 	var seq uint32
 	var total int64
 
 	for {
-		n, readErr := limited.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			total += int64(n)
 			if max > 0 && total > max {
-				return ErrBodyTooLarge
+				if credit == nil || !credit.isAcked() {
+					return ErrBodyTooLarge
+				}
+				// Yerel servis yanitini govdeyi beklemeden TAMAMLADI (or. 401/413):
+				// kalan veriyi tasimak bosa trafik. Yalniz buyuk govdede bakilir;
+				// tavanin altinda eski davranis (govde sonuna kadar okunur) surer.
+				if ex != nil && ex.responseComplete() {
+					return nil
+				}
 			}
 			if credit != nil {
 				if err := credit.acquire(ctx, n+protocol.StreamFrameCost, &s.reqCreditMode); err != nil {

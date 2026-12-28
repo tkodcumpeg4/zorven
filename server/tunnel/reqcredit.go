@@ -162,3 +162,10 @@ func (s *Session) noteReqHead(e *Exchange) {
 	s.reqCreditMode.CompareAndSwap(reqCreditUnknown, reqCreditNo)
 	e.reqCredit.disable()
 }
+
+// LargeRequestBodies, istek govdesi kredisinin bu oturumda bilinen destegi:
+// yalniz ajanin eski oldugu KESINSE false doner. Bilinmiyorsa true; o durumda
+// StreamRequestBody tavani akis sirasinda uygular.
+func (s *Session) LargeRequestBodies() bool {
+	return s.flowControl && s.reqCreditMode.Load() != reqCreditNo
+}

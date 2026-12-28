@@ -5,10 +5,12 @@ package main
 import (
 	"embed"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"fyne.io/systray"
 	"github.com/tkodcumpeg4/zorven/client/agent"
@@ -478,6 +480,10 @@ func (a *App) HideWindow() {
 
 // QuitApp, uygulamayi tamamen kapatir.
 func (a *App) QuitApp() {
+	// Wails'in Quit'i de OnBeforeClose'dan gecer: bu isaret olmadan "tepsiye gizle"
+	// acikken cikis IPTAL olur ve surec simgesiz olarak arkada kalirdi.
+	a.quitting.Store(true)
+	time.AfterFunc(quitDeadline, func() { os.Exit(0) }) // kapanis takilirsa surec yine de biter
 	a.Disconnect()
 	if a.tray != nil {
 		a.tray.stop()

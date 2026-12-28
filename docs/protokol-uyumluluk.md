@@ -46,7 +46,7 @@ değildir; `--origin-protocol h2` ile açılır.
 | SSE (`text/event-stream`) | **Destekleniyor** | `flushWriter` her yazmada flush eder |
 | Uzun sorgu (long polling) | **Destekleniyor** | Aynı flush yolu |
 | Chunked yanıt akışı | **Destekleniyor** | Yanıt gövdesi parça parça iletilir |
-| Büyük yükleme (upload) | **Destekleniyor, 32 MB sınırla** | `MaxBodyBytes = 32 MB`; aşılırsa 413 |
+| Büyük yükleme (upload) | **Destekleniyor, istemci 0.3.8+ ile sınırsız** | Akış kontrolüyle akar; daha eski istemcide 32 MB, aşılırsa 413 |
 | HTTP trailer başlıkları (yanıt) | **Destekleniyor, istemci 0.3.4+** | `http_trailers` mesajı; ziyaretçiye h2 trailer / HTTP/1.1 chunked trailer. İstek trailer'ı taşınmaz |
 | gRPC unary | **Destekleniyor, istemci 0.3.4+** | h2 ziyaretçi + agent h2c/ALPN h2 + `grpc-status` trailer'ı |
 | gRPC server-streaming | **Destekleniyor, istemci 0.3.4+** | Her yanıt parçası flush edilir |
@@ -61,7 +61,7 @@ değildir; `--origin-protocol h2` ile açılır.
 
 | Sınır | Değer | Sabit |
 |---|---|---|
-| Tek istek/yanıt gövdesi | 32 MB | `protocol.MaxBodyBytes` |
+| Tek istek/yanıt gövdesi (yalnız akış kontrolü olmayan eski istemci) | 32 MB | `protocol.MaxBodyBytes` |
 | Gövde parça boyutu | 64 KB | `protocol.BodyChunkSize` |
 | Tek WebSocket mesajı | 1 MB | `protocol.WSReadLimit` |
 | Upstream zaman aşımı | 30 sn | `ingress.UpstreamTimeout` |

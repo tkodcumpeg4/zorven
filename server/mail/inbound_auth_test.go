@@ -1,11 +1,13 @@
 package mail
 
 import (
+	"context"
 	"net"
 	"strings"
 	"testing"
 
 	"github.com/tkodcumpeg4/zorven/server/mail/mailauth"
+	"github.com/tkodcumpeg4/zorven/server/store"
 )
 
 func TestParseInboundAuthMode(t *testing.T) {
@@ -136,5 +138,32 @@ func TestConnIP(t *testing.T) {
 	defer c.Close()
 	if ip := connIP(c); ip == nil || !ip.IsLoopback() {
 		t.Fatalf("loopback bekleniyordu: %v", ip)
+	}
+}
+
+func TestAggregateReportsGoToReportFolder(t *testing.T) {
+	for _, c := range []struct {
+		to, subject string
+		want        bool
+	}{
+		{"postmaster@zorven.app", "Report domain: zorven.app Submitter: google.com Report-ID: 1", true},
+		{"dmarc@zorven.app", "[Preview] Report Domain: zorven.app Submitter: enterprise.protection.outlook.com Report-ID: x", true},
+		{"tls-reports@zorven.app", "Report Domain: zorven.app Submitter: google.com Report-ID: <1>", true},
+		{"postmaster@zorven.app", "Dmarc Aggregate Report Domain: {zorven.app}  Submitter: {Amazon SES}  Date: {2026-12-14}", true},
+		{"info@zorven.app", "Report domain: zorven.app Submitter: google.com", false},
+		{"postmaster@zorven.app", "Re: Report domain: zorven.app Submitter: google.com", false},
+		{"postmaster@zorven.app", "Report domain problemi", false},
+	} {
+		if got := isAggregateReport(c.to, c.subject); got != c.want {
+			t.Errorf("%s %q: %v", c.to, c.subject, got)
+		}
+	}
+	e := newRcvEnv(t, AuthEnforce)
+	l := &Local{Store: e.st}
+	if k := l.reportFolderKey(context.Background(), testTenant, "postmaster@zorven.app"); k != store.MailUserFolderKey("DMARC") {
+		t.Fatalf("klasor: %q", k)
+	}
+	if k := l.reportFolderKey(context.Background(), testTenant, "postmaster@zorven.app"); k != store.MailUserFolderKey("DMARC") {
+		t.Fatalf("ikinci cagri: %q", k)
 	}
 }

@@ -86,6 +86,20 @@ func (a *App) hideToTrayEnabled() bool {
 	return a.cfg.HideToTray
 }
 
+// quitDeadline: acik cikis isteginden sonra surecin en gec bitecegi sure.
+const quitDeadline = 5 * time.Second
+
+// beforeClose, OnBeforeClose karari: true = kapanmayi iptal et, tepsiye in.
+// Tepsi yoksa (macOS), "tepsiye gizle" kapaliysa ya da kullanici acikca cikis
+// istediyse (QuitApp) normal kapanir.
+func (a *App) beforeClose(trayOn bool, toTray func()) bool {
+	if a.quitting.Load() || !trayOn || !a.hideToTrayEnabled() {
+		return false
+	}
+	toTray()
+	return true
+}
+
 // UpdateBehavior, cihaz davranis ayarlarini (CLI/ekran kapatma, tepsiye gizle)
 // gunceller. no_terminal/no_screen degisirse aktif baglantiyi yeniden kurar ki
 // yeni yetki ayari hemen gecerli olsun (paylasim hedefi ve guvenli mod korunur).

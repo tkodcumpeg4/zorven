@@ -14,9 +14,11 @@ import (
 // Sunucu uyumsuz surumu 426 ile reddeder.
 const Version = "0.1.0"
 
-// MaxBodyBytes, tek bir istek veya yanit govdesinin ust siniri
-// (api_contract.md karar 4). Asilirsa 413 / body_too_large donulur.
-// Amac: tek bir istek sunucu bellegini tuketemesin.
+// MaxBodyBytes, akis kontrolu OLMAYAN karsi tarafla tek bir istek veya yanit
+// govdesinin ust siniri (api_contract.md karar 4). Asilirsa 413 / body_too_large
+// donulur. Amac: tek bir istek bellegi tuketemesin. Akis kontrolu varsa
+// (yanit: FeatureFlowControl, istek: ReqCapBodyCredit) bellek zaten pencereyle
+// sinirlidir ve bu tavan uygulanmaz.
 const MaxBodyBytes = 32 << 20 // 32 MB
 
 // BodyChunkSize, govde akitilirken kullanilan parca boyutu. Yuksek hizli

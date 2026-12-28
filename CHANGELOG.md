@@ -5,7 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-28
+
+### Changed
+- Desktop and CLI client version 0.5.5.
+- Request bodies are no longer limited to 32 MB when the client is 0.3.8 or newer. They are streamed with flow control, so server memory stays bounded. Older clients keep the 32 MB limit.
+- Uploads follow the tenant's bandwidth limit, as downloads already did, and usage counts the bytes actually transferred instead of the declared `Content-Length`.
+- DMARC and TLS aggregate reports sent to `postmaster@`, `dmarc*@` and `tls*@` are filed in a "DMARC" folder and marked as read.
+- New logo and app icons.
+
 ### Fixed
+- Desktop: with "hide to tray on close" enabled, Quit in the tray menu removed the icon but left the app running in the background. It now exits.
 - Self-hosting instructions: the `ADMIN_KEY` format, the wildcard certificate step and the client files a fresh install needs were missing or wrong, so following the README did not produce a working server.
 
 ## [0.5.4] - 2026-12-27

@@ -549,7 +549,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request, sess *tunnel.Ses
 
 	// Yanit durumunu ve boyutunu yakalayabilmek icin ResponseWriter'i sar.
 	rec := &recorder{ResponseWriter: w, status: http.StatusOK, zid: zReqID, fwdID: fwdReqID, client: sess.ClientID}
-	rec.in = countUnknownLenBody(r)
+	rec.in = countBody(r)
 	var targetWriter http.ResponseWriter = rec
 	if runtimeState != nil && runtimeState.GetLimiter() != nil {
 		targetWriter = bandwidth.NewThrottledWriter(ctx, rec, runtimeState.GetLimiter())
@@ -568,10 +568,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request, sess *tunnel.Ses
 		h.recordWithID(tunnelID, tenantID, false, r, rec, started, zReqID)
 	}()
 
-	// A1 #9: uzunlugu bastan bilinen ve tavani asan govde ajana HIC gitmez.
-	// Eskiden 32 MB akitildiktan sonra 413 donuyordu (yavas baglantida 16 sn) ve
-	// hedefe kesik bir govde ulasiyordu. gRPC akisinin tavani yok (asagida).
-	if hasBody && !grpc && r.ContentLength > protocol.MaxBodyBytes {
+	// A1 #9: istek govdesi kredisi olmayan (eski) ajanda uzunlugu bastan bilinen
+	// ve tavani asan govde ajana HIC gitmez. Eskiden 32 MB akitildiktan sonra 413
+	// donuyordu (yavas baglantida 16 sn) ve hedefe kesik bir govde ulasiyordu.
+	// Guncel ajanda (0.3.8+) ve gRPC akisinda tavan yok.
+	if hasBody && !grpc && r.ContentLength > protocol.MaxBodyBytes && !sess.LargeRequestBodies() {
 		writeError(w, r, http.StatusRequestEntityTooLarge, protocol.CodeBodyTooLarge,
 			"Istek govdesi 32 MB sinirini asiyor.")
 		return
@@ -633,7 +634,12 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request, sess *tunnel.Ses
 		// O11: http.Server'da ReadTimeout yok; govde ilerlemesi olmayan (1 bayt/sn
 		// slowloris) yuklemeler kayan deadline ile kesilir.
 		body := newProgressBody(r.Body, rc, requestBodyIdleTimeout, requestBodyMinProgress)
-		if err := sess.StreamRequestBody(ctx, reqID, body); err != nil {
+		// Yukleme de plan hizina tabidir (yanit yonuyle ayni limiter).
+		var src io.ReadCloser = body
+		if runtimeState != nil && runtimeState.GetLimiter() != nil {
+			src = bandwidth.NewThrottledReader(ctx, body, runtimeState.GetLimiter())
+		}
+		if err := sess.StreamRequestBody(ctx, reqID, src); err != nil {
 			// O8: ajan yarim govdeyle yerel istegi acik tutmasin.
 			cancelAgent("request_body_failed")
 			switch {
@@ -1025,12 +1031,12 @@ func (c *countingBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// countUnknownLenBody, ContentLength bilinmeyen (-1) bir istek govdesini sayaca
-// sarar ve r.Body'yi degistirir. Bilinen uzunlukta davranis degismez (bytes_in
-// = ContentLength). Sayilan: govdeden okunup iletilen ham baytlar (gRPC'de 5
+// countBody, istek govdesini sayaca sarar ve r.Body'yi degistirir. Bildirilen
+// Content-Length SAYILMAZ: govdeyi hic yollamayan bir ziyaretci dev bir uzunluk
+// bildirip kiracinin aylik trafigini tuketebilirdi. Sayilan: govdeden okunup iletilen ham baytlar (gRPC'de 5
 // baytlik mesaj onekleri dahil; HTTP/2 DATA/chunk cercevesi haric).
-func countUnknownLenBody(r *http.Request) *countingBody {
-	if r.ContentLength >= 0 || r.Body == nil || r.Body == http.NoBody {
+func countBody(r *http.Request) *countingBody {
+	if r.Body == nil || r.Body == http.NoBody {
 		return nil
 	}
 	cb := &countingBody{ReadCloser: r.Body}

@@ -135,6 +135,35 @@ func (l *Local) junkFolderKey(ctx context.Context, tenantID, mailbox string) str
 	return store.MailFolderInbox
 }
 
+// reportFolderName, DMARC/TLS toplu raporlarinin ayrildigi klasor.
+const reportFolderName = "DMARC"
+
+// isAggregateReport, iletinin makine uretimi bir DMARC (RFC 7489) ya da SMTP TLS
+// (RFC 8460) toplu raporu olup olmadigi. Her gun birkac tane gelir ve Gelen
+// Kutusu'nu doldurur. Yalniz raporlarin gittigi kutularda (postmaster@, dmarc@,
+// tls-reports@ ...) ve konu standart bicimdeyse eslesir.
+func isAggregateReport(to, subject string) bool {
+	local, _, _ := strings.Cut(to, "@")
+	if local != "postmaster" && !strings.HasPrefix(local, "dmarc") && !strings.HasPrefix(local, "tls") {
+		return false
+	}
+	sub := strings.ToLower(strings.TrimSpace(subject))
+	sub = strings.TrimSpace(strings.TrimPrefix(sub, "[preview]"))
+	sub = strings.TrimSpace(strings.TrimPrefix(sub, "dmarc aggregate")) // Amazon SES bicimi
+	return strings.HasPrefix(sub, "report domain:") && strings.Contains(sub, "submitter:")
+}
+
+// reportFolderKey, rapor klasorunun anahtari; yoksa olusturur. Hata olursa
+// Gelen Kutusu: posta kaybetmemek once gelir.
+func (l *Local) reportFolderKey(ctx context.Context, tenantID, mailbox string) string {
+	err := l.Store.CreateMailFolder(ctx, tenantID, mailbox, reportFolderName, "")
+	if err != nil && !errors.Is(err, store.ErrMailFolderExists) {
+		slog.Warn("[mail] rapor klasoru olusturulamadi, Gelen Kutusu'na teslim ediliyor", "tenant", tenantID, "hata", err)
+		return store.MailFolderInbox
+	}
+	return store.MailUserFolderKey(reportFolderName)
+}
+
 // DeliverWith, Deliver gibidir; ek olarak teslim secenekleri alir (bkz. DeliverOpts).
 func (l *Local) DeliverWith(ctx context.Context, envFrom string, rcpts []string, raw []byte, opts DeliverOpts) (int, error) {
 	subject, fromAddr, text, html, messageID, inReplyTo, attachments := parseMessage(raw)
@@ -164,6 +193,10 @@ func (l *Local) DeliverWith(ctx context.Context, envFrom string, rcpts []string,
 		if opts.Junk {
 			folder = l.junkFolderKey(ctx, tenantID, to)
 		}
+		report := !opts.Junk && isAggregateReport(to, subject)
+		if report {
+			folder = l.reportFolderKey(ctx, tenantID, to)
+		}
 		saved, err := l.Store.InsertMailMessage(ctx, store.MailMessage{
 			TenantID:  tenantID,
 			Direction: "inbound",
@@ -174,7 +207,7 @@ func (l *Local) DeliverWith(ctx context.Context, envFrom string, rcpts []string,
 			HTMLBody:  html,
 			MessageID: messageID,
 			InReplyTo: inReplyTo,
-			Seen:      false,
+			Seen:      report, // rapor okunmamis sayacini sisirmesin
 			RawBytes:  raw,
 			Folder:    folder,
 			Mailbox:   to,

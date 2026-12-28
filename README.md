@@ -266,7 +266,7 @@ and you can't host it yourself. Longer comparisons:
 [Cloudflare Tunnel](https://zorven.app/en/cloudflare-tunnel-alternative),
 [Pangolin](https://zorven.app/en/compare/zorven-vs-pangolin).
 
-**Current limits:** a single request body can be up to 32 MB, the private network is IPv4 only, and
+**Current limits:** request bodies through clients older than 0.3.8 are limited to 32 MB, the private network is IPv4 only, and
 there is no mobile app.
 
 ## Build from source
