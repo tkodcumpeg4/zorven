@@ -311,6 +311,24 @@ paths:
         "204": { description: Silindi }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Clients]
+      summary: "İstemciyi yeniden adlandır"
+      description: "Kapsam / erişim: Panel oturumu veya OAuth `full` kapsamı (API token'a kapalı). Ad en çok 63 karakterdir ve `--` içeremez. Var olan tünel adresleri değişmez."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 63 } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Client" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
 
   /clients/{id}/token:
     post:

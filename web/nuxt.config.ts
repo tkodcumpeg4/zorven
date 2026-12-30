@@ -28,7 +28,8 @@ export default defineNuxtConfig({
 
   vite: {
     plugins: [tailwindcss()],
-
+    // Eklenti sure dokumu bilgi amaclidir, sorun bildirmez.
+    build: { rolldownOptions: { checks: { pluginTimings: false } } },
   },
 
   // Dev proxy: dashboard (:3000) -> tunel sunucusu (:8443), AYNI origin.

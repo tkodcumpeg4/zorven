@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
 
 func findDiff(t *testing.T, in []fieldDiff, path string) fieldDiff {
 	t.Helper()
@@ -144,4 +148,17 @@ func itoa(i int) string {
 		i /= 10
 	}
 	return string(b)
+}
+
+// Fark yokken listeler JSON'da null degil [] olmali (panel .length okur).
+func TestReplayDiffEmptyListsAreArrays(t *testing.T) {
+	h := map[string][]string{"Content-Type": {"application/json"}}
+	_, body, _ := diffBodies([]byte(`{"a":1}`), []byte(`{"a":1}`))
+	raw, err := json.Marshal(replayDiff{Headers: nonNilDiff(diffHeaders(h, h)), Body: nonNilDiff(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(raw); !strings.Contains(s, `"headers":[]`) || !strings.Contains(s, `"body":[]`) {
+		t.Fatalf("bos fark null dondu: %s", s)
+	}
 }

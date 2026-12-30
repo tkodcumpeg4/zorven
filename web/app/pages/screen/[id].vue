@@ -2341,7 +2341,7 @@ onUnmounted(() => {
       >
         <template v-if="stageNote">{{ stageNote.text }}</template>
         <template v-else-if="reconnect">{{ t('screen.reconnecting', { n: reconnect.attempt, max: RECONNECT_MAX_ATTEMPTS, sec: reconnect.inSec }) }}</template>
-        <template v-else>{{ t('screen.connecting') }}</template>
+        <template v-else>{{ t('screen.stateConnecting') }}</template>
       </div>
 
       <!-- Tam ekran cubugu: girince ve fare ust kenara gelince gorunur; tiklamalar uzak makineye gitmez -->

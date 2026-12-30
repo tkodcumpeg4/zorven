@@ -272,9 +272,9 @@ func (s *Server) replayRequest(w http.ResponseWriter, r *http.Request) {
 			NewStatus:     head.Status,
 			OldDurationMS: c.DurationMS,
 			NewDurationMS: elapsed,
-			Headers:       diffHeaders(c.RespHeaders, head.Headers),
+			Headers:       nonNilDiff(diffHeaders(c.RespHeaders, head.Headers)),
 			BodyKind:      bodyKind,
-			Body:          bodyDiff,
+			Body:          nonNilDiff(bodyDiff),
 			Truncated:     bodyTrunc || truncated || c.RespBodyTruncated,
 		}
 

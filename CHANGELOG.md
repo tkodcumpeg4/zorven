@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-30
+
+### Changed
+- Desktop and CLI client version 0.5.6. The client code in this repository is otherwise the same as in 0.5.5.
+- Updates pages from the second page on carry their own canonical address and a page number in the title. Pages past the end are marked `noindex`.
+
+### Fixed
+- Replaying a request closed its detail panel when the new response matched the original one. The API returned `null` for empty difference lists; it now returns `[]`, and the dashboard accepts both.
+- The remote screen page showed a missing text key while connecting.
+- API reference: `PATCH /api/v1/clients/{id}` (rename a client) was not documented.
+
 ## [0.5.5] - 2026-12-28
 
 ### Changed

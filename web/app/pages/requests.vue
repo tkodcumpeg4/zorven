@@ -504,7 +504,7 @@ function rejectText(r: string): string {
               </div>
 
               <!-- F09: orijinal vs replay farki -->
-              <div v-if="replayResult?.diff" class="rounded border border-line bg-surface-1 p-2">
+              <div v-if="replayResult?.diff" data-testid="replay-diff" class="rounded border border-line bg-surface-1 p-2">
                 <div class="mb-1.5 flex items-center gap-2">
                   <span class="label-sys">{{ t('requests.diffSection') }}</span>
                   <span v-if="replayResult.diff.truncated" class="text-[10px] text-warn">({{ t('requests.truncated') }})</span>
@@ -522,10 +522,10 @@ function rejectText(r: string): string {
                   </span>
                 </div>
 
-                <p v-if="!replayResult.diff.status_changed && !replayResult.diff.headers.length && !replayResult.diff.body.length"
+                <p v-if="!replayResult.diff.status_changed && !replayResult.diff.headers?.length && !replayResult.diff.body?.length"
                    class="text-[11px] text-fg-subtle">{{ t('requests.diffNone') }}</p>
 
-                <div v-if="replayResult.diff.headers.length" class="mb-2">
+                <div v-if="replayResult.diff.headers?.length" class="mb-2">
                   <span class="label-sys">{{ t('requests.diffHeaders') }}</span>
                   <div class="mt-1 space-y-0.5">
                     <div v-for="d in replayResult.diff.headers" :key="'h-' + d.path" class="font-mono text-[10px]">
@@ -536,7 +536,7 @@ function rejectText(r: string): string {
                   </div>
                 </div>
 
-                <div v-if="replayResult.diff.body.length">
+                <div v-if="replayResult.diff.body?.length">
                   <span class="label-sys">{{ t('requests.diffBody') }} ({{ replayResult.diff.body_kind }})</span>
                   <div class="mt-1 max-h-40 space-y-0.5 overflow-auto">
                     <div v-for="d in replayResult.diff.body" :key="'b-' + d.path" class="font-mono text-[10px]">

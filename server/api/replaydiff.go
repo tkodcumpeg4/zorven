@@ -40,6 +40,14 @@ type replayDiff struct {
 	Truncated bool        `json:"truncated"`
 }
 
+// nonNilDiff, fark yoksa JSON'da null yerine [] dondurur (panel ve API tuketicileri listeyi dogrudan okur).
+func nonNilDiff(d []fieldDiff) []fieldDiff {
+	if d == nil {
+		return []fieldDiff{}
+	}
+	return d
+}
+
 // diffHeaders, iki basli kumesini karsilastirir. Coklu degerler virgulle
 // birlestirilir: panelde tek satir gosterilecek, sira farki gurultu yapmasin
 // diye degerler siralanir.

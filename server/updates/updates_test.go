@@ -3,6 +3,7 @@ package updates
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +43,12 @@ func (f *fakeStore) ListUpdatePosts(_ context.Context, onlyPublished bool, limit
 		}
 		out = append(out, p)
 	}
-	return out, len(out), nil
+	total := len(out)
+	out = out[min(offset, total):]
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, total, nil
 }
 func (f *fakeStore) GetUpdatePost(_ context.Context, id string) (store.UpdatePost, error) {
 	for _, p := range f.posts {
@@ -516,5 +522,31 @@ func TestSeoTitle(t *testing.T) {
 	got := seoTitle(long)
 	if n := len([]rune(got + " | Zorven")); n > 60 || !strings.HasSuffix(got, "…") || strings.HasSuffix(strings.TrimSuffix(got, "…"), " ") {
 		t.Fatalf("uzun baslik kelime sinirinda kisalmali: %q (%d)", got, n)
+	}
+}
+
+// 2. sayfa ilk sayfanin kopyasi gibi isaretlenmemeli (arama motoru eski yazilara ulasamaz); 1. sayfanin tek adresi olmali.
+func TestSiteListPagination(t *testing.T) {
+	f := newFake()
+	for i := 0; i < pageSize*2+1; i++ {
+		p := publishedPost()
+		p.ID, p.Slug = fmt.Sprintf("upd_%d", i), fmt.Sprintf("yazi-%d", i)
+		f.posts = append(f.posts, p)
+	}
+	_, h := siteWith(f)
+	first := get(h, "GET", "/updates").Body.String()
+	if !strings.Contains(first, `rel="canonical" href="https://zorven.app/updates">`) || !strings.Contains(first, `hreflang=`) {
+		t.Fatalf("ilk sayfa: %s", first)
+	}
+	second := get(h, "GET", "/updates?page=2").Body.String()
+	if !strings.Contains(second, `rel="canonical" href="https://zorven.app/updates?page=2">`) || strings.Contains(second, `hreflang=`) ||
+		strings.Contains(second, "?page=1\"") || strings.Contains(second, "noindex") {
+		t.Fatalf("ikinci sayfa: %s", second)
+	}
+	if third := get(h, "GET", "/updates?page=3").Body.String(); !strings.Contains(third, `href="/updates?page=2">`) {
+		t.Fatalf("ucuncu sayfa: %s", third)
+	}
+	if empty := get(h, "GET", "/updates?page=99").Body.String(); !strings.Contains(empty, "noindex") {
+		t.Fatal("olmayan sayfa dizine acik")
 	}
 }

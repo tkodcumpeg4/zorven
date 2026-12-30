@@ -201,13 +201,13 @@ type uiText struct {
 
 var ui = map[string]uiText{
 	LangTR: {"Güncellemeler", "Sürümler, güncellemeler ve bakımlar", "Zorven'de ne değişti, ne zaman bakım yapacağız: tüm duyurular tek yerde.",
-		"Güncellemeler — Sürüm notları ve bakım duyuruları | Zorven",
+		"Güncellemeler: Sürüm notları ve bakım duyuruları | Zorven",
 		"Zorven istemci ve platform sürüm notları, yeni özellikler, hata düzeltmeleri ve planlı bakım duyuruları. RSS ve e-posta ile takip edebilirsin.",
 		"Tüm güncellemeler", "Henüz yayınlanmış bir güncelleme yok.", "Yeni", "Eski", "RSS ile takip et",
 		"Bakım penceresi", "Bu yazı henüz bu dile çevrilmedi; %s sürümü gösteriliyor.", "Güncelleme bulunamadı", "tr_TR",
 		"E-posta duyurularını panelinizin Profil sayfasından yönetebilirsiniz."},
 	LangEN: {"Updates", "Releases, updates and maintenance", "What changed in Zorven and when we will perform maintenance: all announcements in one place.",
-		"Updates — Release notes and maintenance notices | Zorven",
+		"Updates: Release notes and maintenance notices | Zorven",
 		"Zorven client and platform release notes, new features, bug fixes and planned maintenance notices. Follow them via RSS or email announcements.",
 		"All updates", "No updates have been published yet.", "Newer", "Older", "Follow via RSS",
 		"Maintenance window", "This post has not been translated into this language yet; showing the %s version.", "Update not found", "en_US",
@@ -307,7 +307,11 @@ func (s *Site) serveList(w http.ResponseWriter, r *http.Request, lang string) {
 	if page > 1 || total > page*pageSize {
 		b.WriteString(`<nav class="upd-pager" aria-label="pagination">`)
 		if page > 1 {
-			b.WriteString(`<a href="` + ListPath(lang) + `?page=` + strconv.Itoa(page-1) + `">&larr; ` + html.EscapeString(t.Prev) + `</a>`)
+			prev := ListPath(lang)
+			if page > 2 { // ilk sayfanin tek adresi var: ?page=1 baglantisi verilmez
+				prev += "?page=" + strconv.Itoa(page-1)
+			}
+			b.WriteString(`<a href="` + prev + `">&larr; ` + html.EscapeString(t.Prev) + `</a>`)
 		}
 		if total > page*pageSize {
 			b.WriteString(`<a href="` + ListPath(lang) + `?page=` + strconv.Itoa(page+1) + `">` + html.EscapeString(t.Next) + ` &rarr;</a>`)
@@ -316,10 +320,19 @@ func (s *Site) serveList(w http.ResponseWriter, r *http.Request, lang string) {
 	}
 	b.WriteString(`</div></section>`)
 
-	s.render(w, r, lang, http.StatusOK, headInfo{
+	hi := headInfo{
 		title: t.Title, desc: t.Desc, canonical: s.abs(ListPath(lang)), alts: s.listAlts(),
 		ogLocale: t.OGLocale, rss: s.abs(ListPath(lang) + "/rss.xml"),
-	}, b.String())
+	}
+	// Sonraki sayfalar ilk sayfanin kopyasi degildir: kendi adresini kanonik gosterir (eski yazilara giden yol).
+	// Dillerin sayfa sayisi farkli olabildigi icin hreflang yalniz ilk sayfada verilir.
+	if page > 1 {
+		n := strconv.Itoa(page)
+		hi.canonical, hi.alts = hi.canonical+"?page="+n, nil
+		hi.title = t.Eyebrow + " (" + n + ") | Zorven"
+		hi.noindex = len(posts) == 0 // olmayan sayfa
+	}
+	s.render(w, r, lang, http.StatusOK, hi, b.String())
 }
 
 // ---- yazi ----

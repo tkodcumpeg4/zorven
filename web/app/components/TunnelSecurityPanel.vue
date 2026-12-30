@@ -76,8 +76,8 @@ function apply(s: TunnelSecurity) {
   form.rateExclude = [...(s.rate?.exclude_paths || [])]
   form.trustedCidrs = [...(s.trusted?.cidrs || [])]
   form.trustedSkipGeo = !!s.trusted?.skip_geo
-  geoDbLoaded.value = s.geo_db_loaded
-  planOk.value = s.plan_ok
+  geoDbLoaded.value = !!s.geo_db_loaded
+  planOk.value = !!s.plan_ok
   catalog.value = s.rules || []
 }
 
