@@ -73,7 +73,8 @@ func scopeInfo(id string) (ScopeInfo, bool) {
 func ParseScopes(s string) (scopes []string, unknown string) {
 	seen := map[string]bool{}
 	for _, f := range strings.Fields(s) {
-		if seen[f] {
+		// offline_access: istemcilerin yenileme jetonu icin ekledigi standart kapsam; yenileme jetonu zaten hep verilir.
+		if seen[f] || f == "offline_access" {
 			continue
 		}
 		if _, ok := scopeInfo(f); !ok {

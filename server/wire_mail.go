@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/tkodcumpeg4/zorven/server/mail"
@@ -37,6 +39,12 @@ func (app *serverDeps) wireMailInbound() error {
 			os.Getenv("ZORVEN_SYSTEM_MAILBOXES"),
 			"info hello contact support sales abuse admin kvkk legal privacy security postmaster no-reply",
 		), ",", " "))
+		extraFile := firstNonEmpty(os.Getenv("ZORVEN_SYSTEM_MAILBOXES_FILE"), "/app/state/system-mailboxes")
+		if b, err := os.ReadFile(extraFile); err == nil {
+			sysLocalParts = addMailboxes(sysLocalParts, string(b))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			app.log.Warn("webmail: ek posta kutusu dosyasi okunamadi", "dosya", extraFile, "hata", err)
+		}
 		app.mailSysLocalParts = sysLocalParts
 		if app.apiSrv.PlatformDomain != "" {
 			for _, lp := range sysLocalParts {
@@ -88,6 +96,23 @@ func (app *serverDeps) wireMailInbound() error {
 		}()
 	}
 	return nil
+}
+
+var mailboxLocalPart = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*$`)
+
+// addMailboxes, dosyadaki ek kutu adlarini (satir basina bir ad, "#" yorum) listeye ekler.
+// Dosya, ortam degiskeninden farkli olarak yerinde guncellemede (SIGUSR2) yeniden okunur.
+// Gecersiz ve yinelenen adlar atlanir.
+func addMailboxes(base []string, file string) []string {
+	out := append([]string(nil), base...)
+	for _, line := range strings.Split(file, "\n") {
+		name, _, _ := strings.Cut(line, "#")
+		name = strings.ToLower(strings.TrimSpace(name))
+		if len(name) <= 64 && mailboxLocalPart.MatchString(name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // wireMailClient, IMAP + kimlik dogrulamali SMTP gonderim sunucularini baslatir (yalniz

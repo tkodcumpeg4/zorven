@@ -651,3 +651,43 @@ func TestAppsDeployNotOfferedViaOAuth(t *testing.T) {
 		t.Fatalf("apps:deploy bilinmeyen sayilmali, unknown=%q", unknown)
 	}
 }
+
+// 2026-12-30: Claude duyurulan kapsamlarin hepsini istiyor; 'mcp' de duyuruldugu icin istek invalid_scope ile donuyordu.
+// Duyurulan her sey istenebilmeli ve akis token'a kadar tamamlanmali; silme ve tam erisim yine kendiliginden verilmez.
+func TestRequestingAllAdvertisedScopesWorks(t *testing.T) {
+	f := newFixture(t)
+	redirect := "https://claude.ai/api/mcp/auth_callback"
+	for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"} {
+		var meta struct {
+			Scopes []string `json:"scopes_supported"`
+		}
+		if err := json.Unmarshal(f.do("GET", path, nil, nil).Body.Bytes(), &meta); err != nil || len(meta.Scopes) == 0 {
+			t.Fatalf("%s: %v %v", path, err, meta)
+		}
+		cid := f.register(redirect)
+		verifier, challenge := pkce()
+		w := f.do("GET", "/oauth/authorize?"+f.authzQuery(cid, redirect, challenge, strings.Join(meta.Scopes, " ")+" offline_access").Encode(), nil, nil)
+		u, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != 302 || u.Path != "/oauth/consent" {
+			t.Fatalf("%s: onay sayfasina gidilmedi: %d %s", path, w.Code, w.Header().Get("Location"))
+		}
+		q := u.Query()
+		if hasScope(strings.Fields(q.Get("scope")), ScopeTunnelAccess) {
+			t.Fatalf("yonetim kaynaginda 'mcp' kaldi: %s", q.Get("scope"))
+		}
+		code, _ := f.consent(q, "ten_a", nil, "allow")
+		tok, st := f.token(url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {cid}, "redirect_uri": {redirect}, "code_verifier": {verifier}})
+		if st != 200 {
+			t.Fatalf("token: %d %v", st, tok)
+		}
+		got := strings.Fields(tok["scope"].(string))
+		for _, no := range []string{ScopeFull, ScopeTunnelsDelete, ScopeHostnamesDelete, ScopeTunnelAccess} {
+			if hasScope(got, no) {
+				t.Fatalf("%s kendiliginden verilmemeli: %v", no, got)
+			}
+		}
+		if _, err := f.s.Authenticate(f.authReq(tok["access_token"].(string)), tok["access_token"].(string)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

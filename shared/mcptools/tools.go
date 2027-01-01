@@ -389,7 +389,7 @@ func baseSpecs() []spec {
 				return decodeObject(r.Body)
 			}, projOf[DeviceIDIn]),
 
-		tool("list_tunnels", "List tunnels", "List tunnels with their public host, protocol, target, enabled state and attached domains."+untrusted,
+		tool("list_tunnels", "List tunnels", "List tunnels with their public host, protocol, target, enabled state and attached domains. When a domain has primary_fqdn, that is its current address: use it instead of fqdn when showing or opening the address."+untrusted,
 			ScopeTunnelsRead, false, true, pageTweak,
 			func(do call, in ListTunnelsIn) (map[string]any, error) {
 				r, err := do(Request{Method: "GET", Path: "/api/v1/tunnels"})
@@ -542,7 +542,7 @@ func baseSpecs() []spec {
 				return m, nil
 			}, projOf[TunnelIDIn]),
 
-		tool("list_domains", "List domains", "List domains (hostnames) with verification state and the tunnel each is attached to."+untrusted,
+		tool("list_domains", "List domains", "List domains (hostnames) with verification state and the tunnel each is attached to. When primary_fqdn is present, it is the current address: use it instead of fqdn when showing or opening the address."+untrusted,
 			ScopeHostnamesRead, false, true, pageTweak,
 			func(do call, in ListDomainsIn) (map[string]any, error) {
 				l, err := listDomains(do)
@@ -685,7 +685,7 @@ func baseSpecs() []spec {
 				return listOut(l, in.Offset, limit, len(l) >= limit), nil
 			}, projOf[ListRequestsIn]),
 
-		tool("get_request", "Get request", "Get one logged request in detail: headers (sensitive values masked and long values shortened) and timing. Bodies are omitted unless include_bodies=true AND full capture was enabled for the org when the request happened."+untrusted,
+		tool("get_request", "Get request", "Get one captured request in detail (only requests received while full capture was enabled have details; otherwise not_found, use list_requests): headers (sensitive values masked and long values shortened) and timing. Bodies are omitted unless include_bodies=true AND full capture was enabled for the org when the request happened."+untrusted,
 			ScopeAnalyticsRead, false, true, nil,
 			func(do call, in GetRequestIn) (map[string]any, error) {
 				id, err := seg("request_id", in.RequestID)

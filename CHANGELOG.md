@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.7] - 2027-01-01
+
+### Changed
+- Desktop and CLI client version 0.5.7. The client code in this repository is otherwise the same as in 0.5.6.
+- Webmail: extra system mailboxes can be listed in a file (`ZORVEN_SYSTEM_MAILBOXES_FILE`, default `/app/state/system-mailboxes`, one name per line, `#` starts a comment). Unlike the environment variable, the file is read again on an in-place update.
+- MCP tool descriptions say more clearly what each tool does.
+
+### Fixed
+- MCP: the Claude connector could not connect. The server advertised the `mcp` scope but answered `invalid_scope` when a client asked for it. Requested scopes are now narrowed to the supported ones, and `offline_access` is ignored instead of rejected.
+
 ## [0.5.6] - 2026-12-30
 
 ### Changed

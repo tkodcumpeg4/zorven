@@ -206,6 +206,12 @@ func TestTunnelResourceRejections(t *testing.T) {
 	if w := f.do("GET", "/oauth/authorize?"+q.Encode(), nil, nil); !strings.Contains(w.Header().Get("Location"), "error=invalid_scope") {
 		t.Fatalf("yonetimde mcp: %s", w.Header().Get("Location"))
 	}
+	// Fazlasi istenirse tunelde yalniz 'mcp' kalir.
+	q = f.authzQuery(cid, redirect, ch, "mcp:read mcp full")
+	q.Set("resource", tunnelRes)
+	if u, _ := url.Parse(f.do("GET", "/oauth/authorize?"+q.Encode(), nil, nil).Header().Get("Location")); u.Path != "/oauth/consent" || u.Query().Get("scope") != "mcp" {
+		t.Fatalf("tunelde daraltma: %s", u)
+	}
 	// ResolveResource yoksa tunel kaynagi hic yetkilendirilemez.
 	f3 := newFixture(t)
 	cid3 := f3.register(redirect)

@@ -321,7 +321,7 @@ func (s *Server) protectedResource(w http.ResponseWriter, r *http.Request) {
 	writeJSONCached(w, map[string]any{
 		"resource":                 s.Resource(r),
 		"authorization_servers":    []string{s.Issuer(r)},
-		"scopes_supported":         SupportedScopes(),
+		"scopes_supported":         withoutScope(SupportedScopes(), ScopeTunnelAccess), // bu kaynakta istenebilenler
 		"bearer_methods_supported": []string{"header"},
 		"resource_name":            "Zorven MCP",
 	})
@@ -566,9 +566,12 @@ func (s *Server) parseAuthz(r *http.Request, v url.Values) (*authzReq, *authzErr
 		if unknown != "" {
 			return req, &authzErr{"invalid_scope", "bilinmeyen kapsam: " + unknown, true}
 		}
-		if hasScope(scopes, ScopeTunnelAccess) {
+		if len(scopes) == 1 && scopes[0] == ScopeTunnelAccess {
 			return req, &authzErr{"invalid_scope", "'mcp' kapsami yalnizca MCP tunel kaynaklari icindir", true}
 		}
+		// Bazi istemciler (Claude) duyurulan kapsamlarin HEPSINI ister. Bu kaynakta anlami olmayan 'mcp' istegi
+		// bozmaz, dusurulur (RFC 6749 3.3: sunucu kapsami daraltabilir; sonuc token yanitindaki scope'ta).
+		scopes = withoutScope(scopes, ScopeTunnelAccess)
 		if len(scopes) == 0 {
 			scopes = []string{ScopeMCPRead}
 		}
@@ -585,11 +588,10 @@ func (s *Server) parseAuthz(r *http.Request, v url.Values) (*authzReq, *authzErr
 		if len(scopes) == 0 {
 			scopes = []string{ScopeTunnelAccess}
 		}
-		for _, sc := range scopes {
-			if sc != ScopeTunnelAccess {
-				return req, &authzErr{"invalid_scope", "MCP tunel kaynaklari yalnizca 'mcp' kapsamini destekler", true}
-			}
+		if !hasScope(scopes, ScopeTunnelAccess) {
+			return req, &authzErr{"invalid_scope", "MCP tunel kaynaklari yalnizca 'mcp' kapsamini destekler", true}
 		}
+		scopes = []string{ScopeTunnelAccess} // fazlasi istendiyse daraltilir: tunelde baska yetki verilmez
 	}
 	req.Scopes = scopes
 	return req, nil
