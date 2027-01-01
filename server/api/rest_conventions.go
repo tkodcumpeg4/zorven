@@ -160,6 +160,7 @@ var tokenPublicRoutes = []tokenRoute{
 	{"GET", "/api/v1/openapi.en.yaml"},
 	{"GET", "/api/v1/openapi.ja.yaml"},
 	{"GET", "/api/v1/plans"},
+	{"POST", "/api/v1/bug-reports"},
 
 	{"GET", "/api/v1/projects"},
 	{"POST", "/api/v1/projects"},

@@ -12,6 +12,16 @@
 (function (root) {
   const DICT = {
     tr: {
+      'bug.open': "Hata bildir",
+      'bug.title': "Başlık",
+      'bug.desc': "Açıklama",
+      'bug.descPh': "Ne yaptınız, ne bekliyordunuz, ne oldu?",
+      'bug.email': "E-posta (isteğe bağlı)",
+      'bug.attach': "Teknik bilgileri ekle (aşağıda görünenler gönderilir)",
+      'bug.send': "Gönder",
+      'bug.sending': "Gönderiliyor…",
+      'bug.close': "Kapat",
+      'bug.sent': "Gönderildi. Rapor numarası: {id}",
       'cs.title': "Zorven izinleri",
       'cs.info': "Başlamadan önce iki seçim. Seçmeden hiçbiri gönderilmez.",
       'cs.specsQ': "Cihaz özellikleri panelde görünsün mü?",
@@ -346,6 +356,16 @@
     },
 
     en: {
+      'bug.open': "Report a bug",
+      'bug.title': "Title",
+      'bug.desc': "Description",
+      'bug.descPh': "What did you do, what did you expect, what happened?",
+      'bug.email': "E-mail (optional)",
+      'bug.attach': "Attach technical details (exactly what is shown below)",
+      'bug.send': "Send",
+      'bug.sending': "Sending…",
+      'bug.close': "Close",
+      'bug.sent': "Sent. Report id: {id}",
       'cs.title': "Zorven permissions",
       'cs.info': "Two choices before you start. Nothing is sent until you choose.",
       'cs.specsQ': "Show device specs in the dashboard?",

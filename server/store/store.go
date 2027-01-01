@@ -1210,6 +1210,24 @@ type Store interface {
 	ListPlans(ctx context.Context) ([]Plan, error)
 	GetSubscription(ctx context.Context, tenantID string) (Subscription, error)
 	UpsertSubscription(ctx context.Context, sub Subscription) error
+	// CreateBugReport hata bildirimini kaydeder; GetBugReport yoksa ErrNotFound doner.
+	CreateBugReport(ctx context.Context, b BugReport) (BugReport, error)
+	GetBugReport(ctx context.Context, id string) (BugReport, error)
+	// ListBugReportsPage yonetici listesidir: Unread = yoneticinin gormedigi bildiren mesaji.
+	ListBugReportsPage(ctx context.Context, f BugReportFilter, pg Page) ([]BugReport, int, error)
+	// ListUserBugReportsPage yalniz userID'nin bildirimleri; status open (kapali olmayan)|closed|"".
+	// MessageCount ic notlari saymaz; Unread = bildirenin gormedigi yonetici mesaji.
+	ListUserBugReportsPage(ctx context.Context, userID, status string, pg Page) ([]BugReport, int, error)
+	ListBugMessages(ctx context.Context, reportID string, includeInternal bool) ([]BugMessage, error)
+	// AddBugMessage mesaji ekler; reopen doluysa ve bildirim kapaliysa ayni islemde acar ve o sistem
+	// mesajini da yazar (reopened=true). Ic not updated_at'i degistirmez.
+	AddBugMessage(ctx context.Context, m BugMessage, reopen *BugMessage) (saved BugMessage, reopened bool, err error)
+	// SetBugReportStatus open|in_progress|closed yazar; durum degisiyorsa note sistem mesajini ekler
+	// (changed=true). Kayit yoksa ErrNotFound.
+	SetBugReportStatus(ctx context.Context, id, status, by string, note BugMessage) (b BugReport, changed bool, err error)
+	MarkBugReportSeen(ctx context.Context, id string, reporter, admin bool) error
+	// BugUnreadCounts: mine = userID'nin okunmamis bildirimleri; admin yalniz includeAdmin ise.
+	BugUnreadCounts(ctx context.Context, userID string, includeAdmin bool) (mine, admin int, err error)
 	GetTenantUsage(ctx context.Context, tenantID string) (TenantUsage, error)
 	CountClients(ctx context.Context, tenantID string) (int, error)
 	CountCustomDomains(ctx context.Context, tenantID string) (int, error)

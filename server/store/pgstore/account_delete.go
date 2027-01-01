@@ -302,6 +302,9 @@ func (s *Store) PurgeAccount(ctx context.Context, userID string) (store.AccountP
 		{"announcement_prefs", `DELETE FROM announcement_prefs WHERE user_id = $1`},
 		{"updates_email_deliveries", `DELETE FROM updates_email_deliveries WHERE user_id = $1`},
 		{"user_idp_groups", `DELETE FROM user_idp_groups WHERE user_id = $1`},
+		// Hata bildirimleri (0168/0170) silinmez (sorun kaydi kalir) ama bildirenin kimligi kaldirilir.
+		{"bug_report_messages", `UPDATE bug_report_messages SET author_user_id = '', author_name = '' WHERE author_user_id = $1`},
+		{"bug_reports", `UPDATE bug_reports SET user_id = '', user_email = '', email = '', ip = '', user_agent = '', diagnostics = '' WHERE user_id = $1`},
 		// subject = tenant_id || ':' || user_id
 		{"session_epochs", `DELETE FROM session_epochs WHERE right(subject, length($1::text) + 1) = ':' || $1::text`},
 	}

@@ -9,8 +9,8 @@ import type {
   APIToken, CreateAPITokenResponse, RotateAPITokenResponse, IPAllowlistRule,
   MailInfo, MailMessage, MailAppPassword, MailAppPasswordCreated,
   TunnelAccess, TunnelAccessInput, TunnelDoor, DoorGrant,
-  RequestDetail, ReplayResult, ReplayOverrides, Device,
-  AbuseReport,
+  RequestDetail, CaptureState, ReplayResult, ReplayOverrides, Device,
+  AbuseReport, BugMessage, BugReport, BugReportDetail, BugReportInput, BugReportRow, BugReportStatus,
   TunnelReplica, TunnelLBConfig, TunnelLBResp, TunnelUDPConfig, TunnelUDPResp, TunnelTCPResp, GameStatus,
   TrafficPolicy, TrafficConfig,
   TunnelMCP, TunnelMCPConfig, MCPKey, MCPKeyCreated, MCPCall, MCPStats, MCPTestResult,
@@ -662,14 +662,16 @@ export function useApi() {
 
   // --- FAZ 2: İstek inspector (opt-in yakalama + detay + replay) ---
 
-  async function getCaptureEnabled(): Promise<boolean> {
-    if (USE_MOCK) { await delay(); return false }
-    const r = await req<{ enabled: boolean }>(`/requests/capture`)
-    return !!r?.enabled
+  async function getCaptureState(): Promise<CaptureState> {
+    if (USE_MOCK) { await delay(); return { enabled: false } }
+    const r = await req<CaptureState>(`/requests/capture`)
+    return { enabled: !!r?.enabled, notice_version: r?.notice_version }
   }
-  async function setCaptureEnabled(enabled: boolean): Promise<boolean> {
+  /** Acarken `noticeVersion` zorunlu: kullanicinin okuyup onayladigi metnin surumu. */
+  async function setCaptureEnabled(enabled: boolean, noticeVersion?: string): Promise<boolean> {
     if (USE_MOCK) { await delay(); return enabled }
-    const r = await req<{ enabled: boolean }>(`/requests/capture`, { method: 'POST', body: { enabled } })
+    const body = enabled ? { enabled, acknowledged: true, notice_version: noticeVersion } : { enabled }
+    const r = await req<CaptureState>(`/requests/capture`, { method: 'POST', body })
     return !!r?.enabled
   }
   async function getRequestDetail(id: string): Promise<RequestDetail> {
@@ -726,10 +728,11 @@ export function useApi() {
     await req('/net/network', { method: 'PUT', body: { cidr } })
   }
 
-  async function replayRequest(id: string, overrides?: ReplayOverrides): Promise<ReplayResult> {
+  async function replayRequest(id: string, overrides?: ReplayOverrides, confirm?: boolean): Promise<ReplayResult> {
     // Düzenleme yoksa gövde HİÇ gönderilmez: sunucu tarafında gövdesiz çağrı
     // "orijinali aynen gönder" anlamına gelir.
-    const body = overrides ? { overrides } : undefined
+    // `confirm`: GET/HEAD/OPTIONS disi yontemlerde kullanicinin onayi.
+    const body = overrides || confirm ? { ...(overrides ? { overrides } : {}), ...(confirm ? { confirm } : {}) } : undefined
     return req<ReplayResult>(`/requests/${id}/replay`, { method: 'POST', body })
   }
 
@@ -994,6 +997,38 @@ export function useApi() {
   // --- Team ek cihaz / ek trafik talepleri ---
 
   // --- Ekip ve Uye Yonetimi (Team Management) ---
+
+  // Hata bildirimi (herkese acik uc; oturum varsa sunucu kiraci + kullaniciyi kendisi ekler).
+  async function createBugReport(body: BugReportInput): Promise<{ id: string }> {
+    return req<{ id: string }>(`/bug-reports`, { method: 'POST', body })
+  }
+
+  // Hata bildirimi yazismasi (bildiren kendi bildirimini, platform yoneticisi hepsini gorur).
+  async function getBugReport(id: string): Promise<BugReportDetail> {
+    const r = await req<BugReportDetail>(`/bug-reports/${encodeURIComponent(id)}`)
+    return { report: r.report, messages: r.messages ?? [] }
+  }
+
+  async function postBugMessage(id: string, body: string, internal = false): Promise<BugMessage> {
+    return req<BugMessage>(`/bug-reports/${encodeURIComponent(id)}/messages`, { method: 'POST', body: internal ? { body, internal } : { body } })
+  }
+
+  async function setBugReportStatus(id: string, status: BugReportStatus): Promise<{ ok: boolean }> {
+    return req<{ ok: boolean }>(`/bug-reports/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } })
+  }
+
+  async function getBugUnreadCount(): Promise<{ mine: number, admin: number }> {
+    return req<{ mine: number, admin: number }>(`/bug-reports/unread-count`)
+  }
+
+  /** Sunucu (ve onun sundugu panel) surumu; yalniz kimlikli istekte doner, alinamazsa ''. */
+  async function getServerVersion(): Promise<string> {
+    try {
+      return (await req<{ version?: string }>(`/health`))?.version ?? ''
+    } catch {
+      return ''
+    }
+  }
 
   async function listTeamMembers(): Promise<TeamOverview> {
     if (USE_MOCK) {
@@ -1355,6 +1390,8 @@ export function useApi() {
   const pageAdminClients = (p: PageParams) => reqPage<ClientWithTenant>('/admin/clients', p, asArr)
   const pageAdminHostnames = (p: PageParams, proto = '') => reqPage<HostnameWithTenant>('/admin/hostnames', p, asArr, { proto })
   const pageAdminAbuseReports = (p: PageParams) => reqPage<AbuseReport>('/admin/abuse-reports', p, pickKey('reports'))
+  const pageAdminBugReports = (p: PageParams, status: BugReportStatus | 'all', q = '') => reqPage<BugReport>('/admin/bug-reports', p, pickKey('reports'), { status, q })
+  const pageMyBugReports = (p: PageParams) => reqPage<BugReportRow>('/bug-reports/mine', p, pickKey('reports'), { status: 'all' })
   // Guncellemeler: toplam X-Total-Count veya (eski sunucuda) govdedeki total.
   async function pageAdminUpdates(p: PageParams): Promise<PagedResult<any>> {
     const { data, headers } = await reqWithHeaders<{ updates?: any[], total?: number }>('/admin/updates', { query: { limit: p.limit, offset: p.offset } })
@@ -1404,7 +1441,7 @@ export function useApi() {
     terminalWSURL,
     pageClients, pageTunnels, pageHostnames, pageDevices, pageNetworkResources, pageNetShares,
     pageNetTunRules, pageAdminTenants, pageAdminClients,
-    pageAdminHostnames, pageAdminAbuseReports, pageAdminUpdates,
+    pageAdminHostnames, pageAdminAbuseReports, pageAdminBugReports, pageMyBugReports, pageAdminUpdates,
     pageAPITokens, pageIPRules, pageMail, pageMailAppPasswords, pageInvitations,
     pageSecrets, pageCaptchaSites, pagePolicies, pageMemberTokens,
     pageTeamMembers, pageRequests,
@@ -1423,7 +1460,7 @@ export function useApi() {
     getTunnelSecurity, setTunnelSecurity,
     listHostnames, createHostname, createCustomHostname, updateHostname, verifyHostname, dnsCheckHostname, deleteHostname,
     listRequests, streamRequests, openEventStream, deviceApprove,
-    getCaptureEnabled, setCaptureEnabled, getRequestDetail, replayRequest,
+    getCaptureState, setCaptureEnabled, getRequestDetail, replayRequest,
     listDevices, getDevice, listNetworkResources, createNetworkResource,
     listNetShares, createNetShare, deleteNetShare, listNetNodes,
     listNetTunRules, createNetTunRule, deleteNetTunRule, getNetNetwork, setNetNetwork,
@@ -1432,6 +1469,7 @@ export function useApi() {
     adminListUpdates, adminSaveUpdate, adminDeleteUpdate, adminPublishUpdate, adminPreviewUpdate, adminImportUpdates, adminExportUpdates,
     adminUpdateSubscribers, adminTestUpdateEmail, adminSendUpdate, getAnnouncementPref, setAnnouncementPref, setAnnouncementLang,
     getSubscription, listPlans,
+    createBugReport, getBugReport, postBugMessage, setBugReportStatus, getBugUnreadCount, getServerVersion,
     listTeamMembers, inviteTeamMember, updateMemberRole, removeTeamMember,
     listMemberTokens, createMemberToken, revokeMemberToken,
     resendInvitation, listMyInvitations, getInvitation, acceptInvitation, declineInvitation,

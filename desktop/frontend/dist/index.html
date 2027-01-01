@@ -16,6 +16,7 @@
   <symbol id="i-mesh" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 6.4 15.5 7.6M7.1 8.2 10.9 15.8M16.7 10.1 13.3 15.9"/></symbol>
   <symbol id="i-logs" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="i-bug" viewBox="0 0 24 24"><rect x="8" y="7" width="8" height="13" rx="4"/><path d="M9.5 7.5a2.5 2.5 0 0 1 5 0"/><path d="M12 11v9M8 12H4M20 12h-4M8 16.5l-3.5 2M16 16.5l3.5 2M8.5 9 5 6.5M15.5 9 19 6.5"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></symbol>
@@ -102,6 +103,7 @@
       <p id="browserErr" class="err" role="alert" hidden></p>
       <p class="hint" data-i18n-html="auth.browserHint">Tarayıcıda <b>zorven.app</b> açılır; giriş yapıp kodu onayladığında uygulama otomatik bağlanır.</p>
     </div>
+    <button class="btn sm bug-link" type="button" data-bug-open><svg class="i" aria-hidden="true"><use href="#i-bug"/></svg><span data-i18n="bug.open">Hata bildir</span></button>
   </div>
 </section>
 
@@ -463,6 +465,7 @@
           <div class="set"><div class="t"><b data-i18n="set.diagTitle">Tanılama</b><small id="diagMsg" role="status" aria-live="polite" data-i18n="set.diagHint">Günlük dosyaları ve cihaz bilgisi destek için kullanılır</small></div>
             <button id="btnOpenLogs" class="btn sm" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span data-i18n="set.logs">Günlük klasörünü aç</span></button>
             <button id="btnDiag" class="btn sm" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span data-i18n="set.diag">Tanılamayı kopyala</span></button>
+            <button class="btn sm" type="button" data-bug-open><svg class="i" aria-hidden="true"><use href="#i-bug"/></svg><span data-i18n="bug.open">Hata bildir</span></button>
           </div>
           <div class="set stack">
             <div class="t"><b data-i18n="set.advanced">Gelişmiş</b><small data-i18n="set.advancedHint"></small></div>
@@ -526,10 +529,32 @@
   </div>
   <footer class="fly-foot">
     <button id="flyFull" class="btn" type="button" data-i18n="fly.openApp">Uygulamayı aç</button>
+    <button id="flyBug" class="btn" type="button" data-i18n-title="bug.open" data-i18n-aria="bug.open"><svg class="i" aria-hidden="true"><use href="#i-bug"/></svg></button>
     <span class="sp"></span>
     <button id="flyQuit" class="btn danger" type="button" data-i18n="fly.quit">Çıkış</button>
   </footer>
 </div>
+<!-- Hata bildirimi (giris yapilmadan da acilabilir) -->
+<dialog id="bugDlg" class="bug-dlg" aria-labelledby="bugTitleH">
+  <form id="bugForm" novalidate>
+    <h2 id="bugTitleH" data-i18n="bug.open">Hata bildir</h2>
+    <label class="field"><span data-i18n="bug.title">Başlık</span>
+      <input id="bugTitle" class="input" type="text" maxlength="160" autocomplete="off"></label>
+    <label class="field"><span data-i18n="bug.desc">Açıklama</span>
+      <textarea id="bugDesc" class="input" rows="6" maxlength="8000" data-i18n-placeholder="bug.descPh"></textarea></label>
+    <label class="field"><span data-i18n="bug.email">E-posta (isteğe bağlı)</span>
+      <input id="bugEmail" class="input" type="email" maxlength="254" autocomplete="off" spellcheck="false"></label>
+    <label class="check"><input type="checkbox" id="bugAttach"><span data-i18n="bug.attach">Teknik bilgileri ekle</span></label>
+    <pre id="bugDiag" class="mono bug-diag" tabindex="0" hidden></pre>
+    <p id="bugErr" class="err" role="alert" hidden></p>
+    <p id="bugOk" class="saved" role="status" aria-live="polite" hidden></p>
+    <div class="btn-row">
+      <button id="bugSend" class="btn primary" type="submit" data-i18n="bug.send">Gönder</button>
+      <button id="bugClose" class="btn" type="button" data-i18n="bug.close">Kapat</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="i18n.js"></script>
 <script src="consent.js"></script>
 <script src="app.js"></script>

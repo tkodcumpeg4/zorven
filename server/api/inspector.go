@@ -16,9 +16,13 @@ import (
 // FAZ 2 — İstek inspector + replay.
 //
 //	GET  /api/v1/requests/capture       — yakalama açık mı
-//	POST /api/v1/requests/capture       — yakalamayı aç/kapat {enabled}
+//	POST /api/v1/requests/capture       — yakalamayı aç/kapat {enabled, acknowledged, notice_version}
 //	GET  /api/v1/requests/{id}          — tek isteğin tam detayı (header+gövde)
 //	POST /api/v1/requests/{id}/replay   — isteği tünele yeniden gönder
+
+// CaptureNoticeVersion, yakalamayi acmadan once panelde okutulan aydinlatma
+// metninin surumu. Metin degisirse artirilir; eski surumle acma reddedilir.
+const CaptureNoticeVersion = "2027-01"
 
 func (s *Server) getCaptureSettings(w http.ResponseWriter, r *http.Request) {
 	if !requireScope(w, r, ScopeAnalyticsRead) {
@@ -31,7 +35,7 @@ func (s *Server) getCaptureSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// Yakalama deposu yoksa (or. bazi testler / yapilandirma) ozellik kapali.
 	enabled := s.Captures != nil && s.Captures.Enabled(tenantID)
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled, "notice_version": CaptureNoticeVersion})
 }
 
 func (s *Server) setCaptureSettings(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +53,9 @@ func (s *Server) setCaptureSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Enabled bool `json:"enabled"`
+		Enabled       bool   `json:"enabled"`
+		Acknowledged  bool   `json:"acknowledged"`
+		NoticeVersion string `json:"notice_version"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -58,8 +64,16 @@ func (s *Server) setCaptureSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "unavailable", "yakalama deposu etkin degil")
 		return
 	}
+	// Acmak, aydinlatma metninin guncel surumunun onaylanmasini ister; kapatmak
+	// istemez. Ret durumunda hicbir sey degismez.
+	if body.Enabled && (!body.Acknowledged || body.NoticeVersion != CaptureNoticeVersion) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": map[string]string{
+			"code": "acknowledgement_required", "notice_version": CaptureNoticeVersion,
+			"message": "yakalamayi acmak icin guncel aydinlatma metni onaylanmali (acknowledged=true, notice_version)"}})
+		return
+	}
 	s.Captures.SetEnabled(tenantID, body.Enabled)
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": body.Enabled})
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": body.Enabled, "notice_version": CaptureNoticeVersion})
 }
 
 // captureOut, bir yakalamayi panele GÜVENLİ döndürür (gövdeler metin olarak).
@@ -195,7 +209,7 @@ func (s *Server) replayRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Govde OPSIYONEL: govdesiz cagri eski davranistir (orijinali aynen gonder).
-	ov, ok := decodeReplayOverrides(w, r)
+	ov, confirmed, ok := decodeReplayOverrides(w, r)
 	if !ok {
 		return
 	}
@@ -216,6 +230,14 @@ func (s *Server) replayRequest(w http.ResponseWriter, r *http.Request) {
 	// F16: replay hedef cihaza istek attirir; politika ile kisitli bir uye
 	// erisemedigi cihaza replay yapamamali (varlik sizmasin diye 404).
 	if !s.requireDeviceAccess(w, r, tenantID, tun.ClientID) {
+		return
+	}
+	// Durum degistirebilecek yontemler acik onay ister: istek gercek servise
+	// orijinal kimlik bilgileriyle yeniden gider. Karar GONDERILECEK yonteme gore.
+	if !confirmed && !safeReplayMethod(method) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": map[string]string{
+			"code": "confirmation_required", "method": method,
+			"message": "bu yontemi yeniden gondermek icin onay gerekir (confirm=true)"}})
 		return
 	}
 	sess, online := s.Hub.Get(tun.ClientID)
@@ -302,27 +324,38 @@ type replayOverrides struct {
 	TunnelID      *string           `json:"tunnel_id"`
 }
 
-// decodeReplayOverrides, opsiyonel istek govdesini cozer. Govde yoksa nil doner.
-func decodeReplayOverrides(w http.ResponseWriter, r *http.Request) (*replayOverrides, bool) {
+// safeReplayMethod, onay gerektirmeyen (durum degistirmemesi beklenen) yontemler.
+func safeReplayMethod(m string) bool {
+	switch strings.ToUpper(m) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	return false
+}
+
+// decodeReplayOverrides, opsiyonel istek govdesini cozer. Govde yoksa nil ve
+// confirm=false doner.
+func decodeReplayOverrides(w http.ResponseWriter, r *http.Request) (*replayOverrides, bool, bool) {
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, replayRequestMax))
 	if err != nil {
 		writeJSONError(w, http.StatusRequestEntityTooLarge, "body_too_large",
 			"replay govdesi cok buyuk")
-		return nil, false
+		return nil, false, false
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, true
+		return nil, false, true
 	}
 	var body struct {
 		Overrides *replayOverrides `json:"overrides"`
+		Confirm   bool             `json:"confirm"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid_json", err.Error())
-		return nil, false
+		return nil, false, false
 	}
-	return body.Overrides, true
+	return body.Overrides, body.Confirm, true
 }
 
 // replayRequestMax, duzenlenmis replay istek govdesinin ust siniri.

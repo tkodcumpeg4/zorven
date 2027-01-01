@@ -89,6 +89,19 @@ function handleNavClick() {
   sidebarOpen.value = false
 }
 
+// Hata bildirimleri: pencere durumu /bugs sayfasiyla ortak; menu rozeti 60 sn'de bir tazelenir.
+const { showModal: showBugReport, sentTick: bugSentTick, unread: bugUnread, refreshUnread: refreshBugUnread } = useBugReports()
+let bugTimer: ReturnType<typeof setInterval> | undefined
+watch(authed, (v) => { if (v) refreshBugUnread() }, { immediate: true })
+onMounted(() => {
+  bugTimer = setInterval(() => { if (authed.value && document.visibilityState === 'visible') refreshBugUnread() }, 60000)
+})
+onBeforeUnmount(() => clearInterval(bugTimer))
+function onBugSent() {
+  bugSentTick.value++
+  refreshBugUnread()
+}
+
 // Mobilde sol kenar cubugu acik mi. Masaustunde (lg+) her zaman gorunur.
 const sidebarOpen = ref(false)
 // Rota degisince (geri/ileri dahil) mobil cekmece kapansin. useRoute() DEGIL
@@ -374,6 +387,25 @@ watch(authed, (isAuth) => {
         </NuxtLink>
         </template>
       </nav>
+
+      <div class="border-t border-line px-3 py-2">
+        <NuxtLink
+          to="/bugs"
+          class="chip flex w-full cursor-pointer items-center gap-2.5 border border-transparent px-2.5 py-2 text-[13px] font-medium text-fg-muted transition-all hover:bg-surface hover:text-fg"
+          active-class="chip-active !border-accent/40"
+          data-testid="nav-bugs"
+          @click="sidebarOpen = false"
+        >
+          <Icon name="lucide:bug" class="size-4 shrink-0" aria-hidden="true" />
+          <span class="truncate">{{ t('bugs.nav') }}</span>
+          <span
+            v-if="bugUnread > 0"
+            class="ml-auto min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] font-semibold leading-5 text-on-accent"
+            :aria-label="t('bugs.unreadCount', { n: bugUnread })"
+            data-testid="nav-bugs-badge"
+          >{{ bugUnread > 99 ? '99+' : bugUnread }}</span>
+        </NuxtLink>
+      </div>
     </aside>
 
     <!-- Ust bar: mobilde menu dugmesi; sagda plan, kullanici ve ayarlar.
@@ -443,6 +475,19 @@ watch(authed, (isAuth) => {
           >
             <Icon name="lucide:log-out" class="size-3.5" aria-hidden="true" />
             <span class="hidden sm:inline">{{ t('header.logout') }}</span>
+          </button>
+
+          <!-- Hizli hata bildirimi (her sayfadan) -->
+          <button
+            v-if="authed"
+            type="button"
+            class="grid size-10 cursor-pointer place-items-center rounded-lg border border-line text-fg-muted transition-colors hover:border-accent/40 hover:bg-surface hover:text-fg sm:size-8"
+            :title="t('bugReport.open')"
+            :aria-label="t('bugReport.open')"
+            data-testid="bug-report-open"
+            @click="showBugReport = true"
+          >
+            <Icon name="lucide:bug" class="size-4" aria-hidden="true" />
           </button>
 
           <!-- Dil Secici (acilir menu) -->
@@ -645,5 +690,6 @@ watch(authed, (isAuth) => {
         </AdminKeyGate>
       </main>
     </div>
+    <BugReportModal v-model:open="showBugReport" @sent="onBugSent" />
   </div>
 </template>

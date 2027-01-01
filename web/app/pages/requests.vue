@@ -35,15 +35,38 @@ const detailLoading = ref(false)
 const replaying = ref(false)
 const replayResult = ref<ReplayResult | null>(null)
 
-async function toggleCapture() {
+// Sunucudaki CaptureNoticeVersion; GET vermezse bu surum.
+const noticeVersion = ref('2027-01')
+const consentOpen = ref(false)
+const consentAgain = ref(false)
+
+// Acarken once metin okutulur; kapatmak onay istemez.
+function toggleCapture() {
+  if (captureEnabled.value) return setCapture(false)
+  consentAgain.value = false
+  consentOpen.value = true
+}
+
+async function setCapture(on: boolean) {
   captureBusy.value = true
+  consentAgain.value = false
+  let keepOpen = false
   try {
-    captureEnabled.value = await api.setCaptureEnabled(!captureEnabled.value)
+    captureEnabled.value = await api.setCaptureEnabled(on, noticeVersion.value)
     toast.info(captureEnabled.value ? t('requests.captureOn') : t('requests.captureOff'))
   } catch (e: any) {
-    toast.error(e?.data?.error?.message || t('requests.captureFailed'))
+    const err = e?.data?.error
+    if (on && err?.code === 'acknowledgement_required') {
+      noticeVersion.value = err.notice_version || noticeVersion.value
+      consentAgain.value = keepOpen = true
+      consentOpen.value = true
+    } else {
+      toast.error(err?.message || t('requests.captureFailed'))
+    }
   } finally {
     captureBusy.value = false
+    // Dugme yeniden etkinlestikten sonra kapanir; odak ona donebilsin.
+    if (!keepOpen) consentOpen.value = false
   }
 }
 
@@ -123,6 +146,7 @@ function buildOverrides(): ReplayOverrides | undefined {
 
 // Seçim değişince tam detayı getir (yakalama varsa).
 watch(selected, async (r) => {
+  replayOpen.value = false
   detail.value = null
   replayResult.value = null
   editing.value = false
@@ -137,15 +161,52 @@ watch(selected, async (r) => {
   }
 })
 
+// Pencere acildiginda gonderilecek istek sabitlenir: onaylanan ile giden ayni olur.
+interface PendingReplay { id: string, overrides?: ReplayOverrides, method: string, host: string, path: string, needsCheck: boolean }
+const pendingReplay = ref<PendingReplay | null>(null)
+const replayOpen = ref(false)
+const replayAgain = ref(false)
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS']
+
+function askReplay() {
+  const r = selected.value, d = detail.value
+  if (!r || !d) return
+  const overrides = editing.value ? buildOverrides() : undefined
+  const method = (overrides?.method ?? d.method).trim().toUpperCase()
+  const tunnelID = overrides?.tunnel_id
+  pendingReplay.value = {
+    id: r.id,
+    overrides,
+    method,
+    host: tunnelID ? hostOf(tunnelID) : (d.hostname || r.hostname || hostOf(d.tunnel_id)),
+    path: (overrides?.path ?? d.path).trim(),
+    needsCheck: !SAFE_METHODS.includes(method),
+  }
+  replayAgain.value = false
+  replayOpen.value = true
+}
+
 async function doReplay() {
-  if (!selected.value) return
+  const p = pendingReplay.value
+  replayOpen.value = false
+  if (!p) return
   replaying.value = true
   replayResult.value = null
   try {
-    replayResult.value = await api.replayRequest(selected.value.id, editing.value ? buildOverrides() : undefined)
+    replayResult.value = await api.replayRequest(p.id, p.overrides, p.needsCheck || undefined)
     toast.success(t('requests.replayDone'))
   } catch (e: any) {
-    toast.error(e?.data?.error?.message || e?.message || t('requests.replayFailed'))
+    const err = e?.data?.error
+    if (err?.code === 'confirmation_required' && selected.value?.id === p.id) {
+      pendingReplay.value = { ...p, method: err.method || p.method, needsCheck: true }
+      replayAgain.value = true
+      // Dugme yeniden etkin olsun ki pencere kapaninca odak ona donebilsin.
+      replaying.value = false
+      await nextTick()
+      replayOpen.value = true
+    } else {
+      toast.error(err?.message || e?.message || t('requests.replayFailed'))
+    }
   } finally {
     replaying.value = false
   }
@@ -267,7 +328,11 @@ onUnmounted(() => {
 })
 onMounted(async () => {
   try { tunnels.value = await api.listTunnels() } catch { /* hostname listesi bos kalir */ }
-  try { captureEnabled.value = await api.getCaptureEnabled() } catch { /* yok say */ }
+  try {
+    const c = await api.getCaptureState()
+    captureEnabled.value = c.enabled
+    if (c.notice_version) noticeVersion.value = c.notice_version
+  } catch { /* yok say */ }
   await applyFilters()
   if (unmounted) return
   stopStream = api.streamRequests((r) => {
@@ -465,7 +530,7 @@ function rejectText(r: string): string {
                 <button
                   :disabled="replaying"
                   class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent transition hover:opacity-90 disabled:opacity-50"
-                  @click="doReplay"
+                  @click="askReplay"
                 >
                   <Icon name="lucide:repeat-2" class="size-3.5" :class="{ 'animate-spin': replaying }" />
                   {{ replaying ? t('requests.replaying') : (editing ? t('requests.replayEdited') : t('requests.replay')) }}
@@ -574,5 +639,12 @@ function rejectText(r: string): string {
         </dl>
       </PanelFrame>
     </div>
+
+    <CaptureConsentModal v-model:open="consentOpen" :busy="captureBusy" :again="consentAgain" @confirm="setCapture(true)" />
+    <ReplayConfirmModal
+      v-model:open="replayOpen" :again="replayAgain"
+      :method="pendingReplay?.method ?? ''" :host="pendingReplay?.host ?? ''" :path="pendingReplay?.path ?? ''"
+      :needs-check="pendingReplay?.needsCheck ?? false" @confirm="doReplay"
+    />
   </div>
 </template>

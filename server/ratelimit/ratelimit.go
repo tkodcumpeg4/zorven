@@ -32,6 +32,10 @@ type Limiter struct {
 
 	stop chan struct{}
 	once sync.Once
+
+	// maxKeys > 0 ise kova sayisi sinirlidir (NewBounded); nextSweep, dolulukta yapilan taramayi seyreltir.
+	maxKeys   int
+	nextSweep time.Time
 }
 
 type bucket struct {
@@ -53,12 +57,41 @@ func New(perSecond float64, burst int) *Limiter {
 	return l
 }
 
+// NewBounded, bellegi sinirli bir sinirlayici olusturur: kova ttl boyunca kullanilmazsa dusurulur ve en cok
+// maxKeys kova tutulur. Tavan doluyken YENI anahtar reddedilir (kapali basarisizlik). Uzun pencereli kotalar
+// (or. saatlik) icin ttl pencere kadar olmali; yoksa kova erken silinip kota erken dolar.
+func NewBounded(perSecond float64, burst int, ttl time.Duration, maxKeys int) *Limiter {
+	l := &Limiter{limit: rate.Limit(perSecond), burst: burst, ttl: ttl, maxKeys: maxKeys,
+		buckets: make(map[string]*bucket), stop: make(chan struct{})}
+	go l.janitor()
+	return l
+}
+
+// sweepLocked, suresi dolan kovalari siler (l.mu tutulurken).
+func (l *Limiter) sweepLocked(now time.Time) {
+	for k, b := range l.buckets {
+		if now.Sub(b.lastSeen) > l.ttl {
+			delete(l.buckets, k)
+		}
+	}
+}
+
 // Allow, anahtarin kotasi varsa true doner ve bir jeton harcar.
 func (l *Limiter) Allow(key string) bool {
 	key = NormKey(key)
 	l.mu.Lock()
 	b, ok := l.buckets[key]
 	if !ok {
+		if l.maxKeys > 0 && len(l.buckets) >= l.maxKeys {
+			if now := time.Now(); now.After(l.nextSweep) {
+				l.sweepLocked(now)
+				l.nextSweep = now.Add(time.Minute)
+			}
+			if len(l.buckets) >= l.maxKeys {
+				l.mu.Unlock()
+				return false
+			}
+		}
 		b = &bucket{lim: rate.NewLimiter(l.limit, l.burst)}
 		l.buckets[key] = b
 	}
@@ -123,11 +156,7 @@ func (l *Limiter) janitor() {
 			return
 		case now := <-ticker.C:
 			l.mu.Lock()
-			for k, b := range l.buckets {
-				if now.Sub(b.lastSeen) > l.ttl {
-					delete(l.buckets, k)
-				}
-			}
+			l.sweepLocked(now)
 			l.mu.Unlock()
 		}
 	}

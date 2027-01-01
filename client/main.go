@@ -520,6 +520,7 @@ func buildRoot() *cobra.Command {
 	// cobra "status" kelimesini port argumani sanip "http://status" tuneli acmaya
 	// calisirdi.
 	root.AddCommand(newStatusCmd())
+	root.AddCommand(newBugCmd()) // hata bildirimi (bug.go)
 
 	addPrivilegeFlags(root)
 	localizeCobra(root)

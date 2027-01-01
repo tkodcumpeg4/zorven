@@ -156,3 +156,34 @@ func TestPurgeAccount_BosKimlik(t *testing.T) {
 		t.Fatalf("bos kullanici kimligi reddedilmeli: %v", err)
 	}
 }
+
+// Hata bildirimi: kayit kalir, bildirenin kimligi kaldirilir; baskasinin bildirimi degismez.
+func TestPurgeAccount_BugReportIdentity(t *testing.T) {
+	s := freshStore(t)
+	ctx := context.Background()
+	acctUser(t, s, "usr_bugpurge", "bugpurge@x.test")
+	if _, err := s.pool.Exec(ctx, `DELETE FROM bug_reports`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO bug_reports (id, title, description, source, user_id, user_email, email, ip, user_agent, diagnostics) VALUES
+		('bug_purge_1', 'Baslik', 'Aciklama metni', 'panel', 'usr_bugpurge', 'bugpurge@x.test', 'bugpurge@x.test', '10.0.0.1', 'UA', 'tani'),
+		('bug_purge_2', 'Baska', 'Aciklama metni', 'panel', 'usr_boss', 'boss@x.test', '', '10.0.0.2', 'UA', '')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO bug_report_messages (id, report_id, author, author_user_id, author_name, body) VALUES ('bgm_purge_1', 'bug_purge_1', 'reporter', 'usr_bugpurge', 'Purge Me', 'mesaj')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PurgeAccount(ctx, "usr_bugpurge"); err != nil {
+		t.Fatalf("PurgeAccount: %v", err)
+	}
+	var bugKept, bugOther, msgKept int
+	if err := s.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM bug_reports WHERE id = 'bug_purge_1' AND title = 'Baslik' AND user_id = '' AND user_email = '' AND email = '' AND ip = '' AND user_agent = '' AND diagnostics = ''),
+		(SELECT count(*) FROM bug_reports WHERE id = 'bug_purge_2' AND user_id = 'usr_boss' AND ip = '10.0.0.2'),
+		(SELECT count(*) FROM bug_report_messages WHERE id = 'bgm_purge_1' AND body = 'mesaj' AND author_user_id = '' AND author_name = '')`).Scan(&bugKept, &bugOther, &msgKept); err != nil {
+		t.Fatal(err)
+	}
+	if bugKept != 1 || bugOther != 1 || msgKept != 1 {
+		t.Fatalf("hata bildirimi kimligi: kendi=%d baskasi=%d mesaj=%d", bugKept, bugOther, msgKept)
+	}
+}

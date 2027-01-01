@@ -944,6 +944,168 @@ paths:
             application/json:
               schema: { type: object, properties: { ip: { type: string } } }
 
+  /bug-reports:
+    post:
+      tags: [Meta]
+      summary: "Hata bildirimi gönder"
+      description: "Kapsam / erişim: API token'a açık; kimlik zorunlu değildir (oturum ya da anahtar varsa kiracı ve kullanıcı eklenir). IP başına saatte 5, günde 20 bildirim."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, source]
+              properties:
+                title: { type: string, minLength: 3, maxLength: 160 }
+                description: { type: string, minLength: 10, maxLength: 8000 }
+                email: { type: string, maxLength: 254 }
+                source: { type: string, enum: [site, panel, cli, desktop] }
+                version: { type: string, maxLength: 40 }
+                platform: { type: string, maxLength: 80 }
+                page: { type: string, maxLength: 300 }
+                diagnostics: { type: string, maxLength: 16000 }
+                website: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string } } }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { description: "rate_limited" }
+
+  /bug-reports/mine:
+    get:
+      tags: [Meta]
+      summary: "Kendi bildirimlerim"
+      description: "Erişim: panel oturumu ya da OAuth `full` kapsamı (API token'larına kapalı). `open` kapalı olmayanlar (işlemde dahil) demektir; varsayılan `all`."
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, closed, all], default: all } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/XTotalCount" }
+            X-Has-More: { $ref: "#/components/headers/XHasMore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        source: { type: string, enum: [site, panel, cli, desktop] }
+                        status: { type: string, enum: [open, in_progress, closed] }
+                        created_at: { type: string, format: date-time }
+                        updated_at: { type: string, format: date-time }
+                        message_count: { type: integer }
+                        unread: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /bug-reports/unread-count:
+    get:
+      tags: [Meta]
+      summary: "Okunmamış hata bildirimi sayıları"
+      description: "Erişim: panel oturumu ya da OAuth `full` kapsamı (API token'larına kapalı). `admin` platform yöneticisi değilse 0'dır."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { mine: { type: integer }, admin: { type: integer } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /bug-reports/{id}:
+    parameters:
+      - $ref: "#/components/parameters/PathID"
+    get:
+      tags: [Meta]
+      summary: "Bildirim ve yazışma"
+      description: "Erişim: panel oturumu ya da OAuth `full` kapsamı (API token'larına kapalı). Yalnız bildirimi oturumla gönderen kullanıcı ya da gerçek platform yöneticisi; diğer herkes (aynı kiracıdaki üyeler dahil) `404 report_not_found` alır. İç notlar bildirene dönmez. Okumak mesajları görülmüş sayar."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  report:
+                    type: object
+                    description: "Alanlar: id, title, description, email, source, version, platform, page, diagnostics, tenant_id, tenant_name, user_email, ip, user_agent, status, created_at, updated_at, closed_at, message_count, unread"
+                    additionalProperties: true
+                  messages: { type: array, items: { $ref: "#/components/schemas/BugMessage" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /bug-reports/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/PathID"
+    post:
+      tags: [Meta]
+      summary: "Yazışmaya mesaj ekle"
+      description: "Erişim: panel oturumu ya da OAuth `full` kapsamı (API token'larına kapalı). Yalnız bildirimi oturumla gönderen kullanıcı ya da gerçek platform yöneticisi; diğer herkes (aynı kiracıdaki üyeler dahil) `404 report_not_found` alır. `internal` yalnız yöneticide geçerlidir (bildirende yok sayılır). Bildiren kapalı bildirime yazarsa bildirim yeniden açılır. Kullanıcı başına dakikada 10 mesaj. Herkese açık mesajlar karşı tarafa e-posta gönderir."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 8000 }
+                internal: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BugMessage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { description: "rate_limited" }
+
+  /bug-reports/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/PathID"
+    post:
+      tags: [Meta]
+      summary: "Bildirim durumunu değiştir"
+      description: "Erişim: panel oturumu ya da OAuth `full` kapsamı (API token'larına kapalı). Yalnız bildirimi oturumla gönderen kullanıcı ya da gerçek platform yöneticisi; diğer herkes (aynı kiracıdaki üyeler dahil) `404 report_not_found` alır. Yönetici üç durumu da, bildiren yalnız `closed` ve `open` ayarlayabilir (aksi `403 forbidden`). Her değişiklik bir sistem mesajı ekler."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [open, in_progress, closed] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean }, status: { type: string } } }
+        "400": { description: "invalid_request / invalid_json" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /abuse:
     post:
       tags: [Meta]
@@ -1724,27 +1886,31 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { type: object, properties: { enabled: { type: boolean } } }
+              schema: { type: object, properties: { enabled: { type: boolean }, notice_version: { type: string, example: "2027-01" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Analytics]
       summary: "İstek yakalamayı aç/kapat"
-      description: "Kapsam / erişim: API token'a açık. Owner/admin rolü gerekir."
+      description: "Kapsam / erişim: API token'a açık. Owner/admin rolü gerekir. Açmak (enabled=true) için aydınlatma metni onaylanmalıdır: acknowledged=true ve güncel notice_version."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, acknowledged: { type: boolean }, notice_version: { type: string, example: "2027-01" } } }
       responses:
         "200":
           description: OK
           content:
             application/json:
-              schema: { type: object, properties: { enabled: { type: boolean } } }
+              schema: { type: object, properties: { enabled: { type: boolean }, notice_version: { type: string, example: "2027-01" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/ValidationError" }
+        "422":
+          description: "acknowledgement_required: onay yok ya da notice_version güncel değil; hiçbir şey değişmez"
+          content:
+            application/json:
+              schema: { type: object, properties: { error: { type: object, properties: { code: { type: string }, message: { type: string }, notice_version: { type: string } } } } }
 
   /requests/{id}:
     parameters:
@@ -1769,12 +1935,12 @@ paths:
     post:
       tags: [Analytics]
       summary: "Yakalanan isteği yeniden oynat"
-      description: "Kapsam / erişim: API token'a açık. Owner/admin rolü gerekir."
+      description: "Kapsam / erişim: API token'a açık. Owner/admin rolü gerekir. GET, HEAD ve OPTIONS dışındaki yöntemler (düzenleme sonrası gönderilecek yöntem) confirm=true ister."
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
-            schema: { type: object, additionalProperties: true, description: "optional overrides (method, path, headers, body)" }
+            schema: { type: object, properties: { overrides: { type: object, additionalProperties: true, description: "isteğe bağlı düzenlemeler" }, confirm: { type: boolean, description: "GET/HEAD/OPTIONS dışındaki yöntemler için zorunlu onay" } } }
       responses:
         "200":
           description: OK
@@ -1784,6 +1950,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "confirmation_required: onay gerekiyor; istek tünele gönderilmez"
+          content:
+            application/json:
+              schema: { type: object, properties: { error: { type: object, properties: { code: { type: string }, message: { type: string }, method: { type: string } } } } }
         "422": { $ref: "#/components/responses/ValidationError" }
 
   /policies:
@@ -3218,6 +3389,62 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  /admin/bug-reports:
+    get:
+      tags: ["Platform admin"]
+      summary: "Hata bildirimlerini listele"
+      description: "Kapsam / erişim: yalnızca gerçek platform yöneticisi (panel oturumu veya OAuth `full`); aksi halde `403 forbidden`."
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string, enum: [open, in_progress, closed, all], default: open } }
+        - { name: q, in: query, required: false, description: "Başlık, açıklama ve e-posta araması", schema: { type: string, maxLength: 200 } }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          headers:
+            X-Total-Count: { $ref: "#/components/headers/XTotalCount" }
+            X-Has-More: { $ref: "#/components/headers/XHasMore" }
+          content:
+            application/json:
+              schema: { type: object, properties: { reports: { type: array, items: { type: object, additionalProperties: true } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/bug-reports/{id}/close:
+    parameters:
+      - $ref: "#/components/parameters/PathID"
+    post:
+      tags: ["Platform admin"]
+      summary: "Hata bildirimini kapat"
+      description: "Kapsam / erişim: yalnızca gerçek platform yöneticisi (panel oturumu veya OAuth `full`); aksi halde `403 forbidden`."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /admin/bug-reports/{id}/reopen:
+    parameters:
+      - $ref: "#/components/parameters/PathID"
+    post:
+      tags: ["Platform admin"]
+      summary: "Hata bildirimini yeniden aç"
+      description: "Kapsam / erişim: yalnızca gerçek platform yöneticisi (panel oturumu veya OAuth `full`); aksi halde `403 forbidden`."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /admin/abuse/freeze:
     post:
       tags: ["Platform admin"]
@@ -3907,3 +4134,12 @@ components:
         expires_in: { type: integer, description: "3600; 1800 for the full scope" }
         refresh_token: { type: string }
         scope: { type: string }
+    BugMessage:
+      type: object
+      properties:
+        id: { type: string }
+        author: { type: string, enum: [admin, reporter, system] }
+        author_name: { type: string }
+        body: { type: string }
+        internal: { type: boolean }
+        created_at: { type: string, format: date-time }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/tkodcumpeg4/zorven/server/obs"
+	"github.com/tkodcumpeg4/zorven/server/ratelimit"
 	"github.com/tkodcumpeg4/zorven/server/tenanthost"
 	"log/slog"
 	"net"
@@ -58,6 +59,11 @@ type Server struct {
 
 	// Captcha, Zorven CAPTCHA servisi (main.go kurar; nil ise public uclar 501).
 	Captcha *captcha.Service
+
+	// bugHourly/bugDaily, hata bildirimi ucunun IP basina kotalari (yalniz bellekte).
+	bugHourly, bugDaily *ratelimit.Limiter
+	// bugMessages, hata bildirimi yazismasinin kullanici basina dakikalik kotasi.
+	bugMessages *ratelimit.Limiter
 
 	// screen2Hubs, paylasimli screen2 yayinlari (istemci basina tek yakalama).
 	screen2Hubs screen2Registry
@@ -275,6 +281,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/me", s.me)
 	s.registerUpdates(mux)
 	s.registerCaptcha(mux)
+	s.registerBugReports(mux)
 	mux.HandleFunc("GET /api/v1/my-ip", s.myIP)
 	mux.HandleFunc("GET /api/v1/openapi.yaml", s.openapiSpec)
 	mux.HandleFunc("GET /api/v1/openapi.en.yaml", s.openapiSpecEN)

@@ -59,6 +59,7 @@ type tray struct {
 	mConnect      *systray.MenuItem
 	mStop         *systray.MenuItem
 	mUpdate       *systray.MenuItem
+	mBug          *systray.MenuItem
 	mQuit         *systray.MenuItem
 	updateVersion string
 	ready         atomic.Bool // simge sistem tepsisine eklendi (onReady calisti)
@@ -155,6 +156,7 @@ func (t *tray) onReady() {
 	t.mStop.Hide()
 
 	systray.AddSeparator()
+	t.mBug = systray.AddMenuItem(tm("tray.bug"), tm("tray.bug.tip"))
 	t.mQuit = systray.AddMenuItem(tm("tray.quit"), tm("tray.quit.tip"))
 	mQuit := t.mQuit
 
@@ -204,6 +206,10 @@ func (t *tray) onReady() {
 		case <-t.mUpdate.ClickedCh:
 			t.app.ShowWindow()
 			emit(t.app.ctx, "update:focus")
+
+		case <-t.mBug.ClickedCh:
+			t.app.ShowWindow()
+			emit(t.app.ctx, "bug:open")
 
 		case <-t.mCloseSession.ClickedCh:
 			t.app.CloseSessions()
@@ -421,6 +427,7 @@ func (t *tray) relabel() {
 	set(t.mStopShare, tm("tray.stopShare"), tm("tray.stopShare.tip"))
 	set(t.mConnect, tm("tray.connect"), tm("tray.connect.tip"))
 	set(t.mStop, tm("tray.stop"), tm("tray.stop.tip"))
+	set(t.mBug, tm("tray.bug"), tm("tray.bug.tip"))
 	set(t.mQuit, tm("tray.quit"), tm("tray.quit.tip"))
 	t.mUpdate.SetTooltip(tm("tray.update.tip"))
 	if ver != "" {

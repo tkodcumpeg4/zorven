@@ -807,6 +807,48 @@ $('btnDiag').addEventListener('click', async () => {
   catch (e) { $('diagMsg').textContent = String(e); }
 });
 
+// --- Hata bildirimi ---
+let bugBusy = false;
+function bugMsg(id, text) { const el = $(id); el.textContent = text || ''; el.hidden = !text; }
+function openBug() {
+  const d = $('bugDlg');
+  bugMsg('bugErr', ''); bugMsg('bugOk', '');
+  if (!d.open) d.showModal();
+  if ($('bugAttach').checked) loadBugDiag();
+  $('bugTitle').focus();
+}
+// Onizlemedeki metin, aynen gonderilecek olandir.
+async function loadBugDiag() {
+  const pre = $('bugDiag');
+  pre.textContent = ''; pre.hidden = false;
+  try { pre.textContent = await api().BugDiagnostics(); }
+  catch (e) { pre.hidden = true; $('bugAttach').checked = false; bugMsg('bugErr', String(e)); }
+}
+document.querySelectorAll('[data-bug-open]').forEach(b => b.addEventListener('click', openBug));
+$('bugClose').addEventListener('click', () => $('bugDlg').close());
+$('bugAttach').addEventListener('change', () => { if ($('bugAttach').checked) loadBugDiag(); else $('bugDiag').hidden = true; });
+$('bugForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (bugBusy) return;
+  const attach = $('bugAttach').checked, diag = attach ? $('bugDiag').textContent : '';
+  if (attach && !diag) return; // onizleme henuz gelmedi
+  bugBusy = true; $('bugSend').disabled = true; $('bugSend').textContent = t('bug.sending');
+  bugMsg('bugErr', ''); bugMsg('bugOk', '');
+  try {
+    const r = await api().SendBugReport($('bugTitle').value, $('bugDesc').value, $('bugEmail').value, diag);
+    if (r.error) {
+      bugMsg('bugErr', r.error);
+      const f = { title: 'bugTitle', description: 'bugDesc', email: 'bugEmail' }[r.field];
+      if (f) $(f).focus();
+    } else {
+      bugMsg('bugOk', t('bug.sent', { id: r.id }));
+      $('bugTitle').value = ''; $('bugDesc').value = '';
+      $('bugAttach').checked = false; $('bugDiag').hidden = true;
+    }
+  } catch (x) { bugMsg('bugErr', String(x)); }
+  bugBusy = false; $('bugSend').disabled = false; $('bugSend').textContent = t('bug.send');
+});
+
 // --- Surum + guncelleme ---
 let updInfo = null;
 function updMsg(text, isErr) {
@@ -1321,6 +1363,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   on('update:available', (d) => { if (d && d.available) showUpdateAvailable(d); else if (d && !d.error) { updInfo = d; $('btnInstallUpdate').hidden = true; $('btnNotes').hidden = true; removeBanner('upd'); } });
   on('update:progress', onUpdateProgress);
   on('update:focus', () => gotoUpdate());
+  on('bug:open', () => openBug());
   on('device:approved', () => enterMain());
   on('device:error', (msg) => {
     $('browserErr').textContent = msg || t('auth.loginFailed'); $('browserErr').hidden = false;
@@ -1416,6 +1459,7 @@ $('flyConn').addEventListener('click', () => $('btnConn').click());
 $('flyOpenApp').addEventListener('click', () => api().CloseFlyout(true));
 $('flyFull').addEventListener('click', () => api().CloseFlyout(true));
 $('flyLogin').addEventListener('click', () => api().CloseFlyout(true));
+$('flyBug').addEventListener('click', async () => { await api().CloseFlyout(true); openBug(); });
 $('flyQuit').addEventListener('click', () => api().QuitApp());
 window.addEventListener('blur', () => {
   // Acilistan hemen sonra gelen odak kaybini yok say (pencere one gelirken olusabilir).

@@ -359,6 +359,12 @@ func (m *Middleware) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(obs.HeaderRequestID, rid)
 	}
 
+	// Hata bildirimi (bugreports.go): kimliksiz de kabul edilir, kimlik varsa baglama eklenir.
+	if r.Method == http.MethodPost && r.URL.Path == bugReportPath {
+		m.serveBugReport(w, r)
+		return
+	}
+
 	if m.PublicPaths[r.URL.Path] {
 		// Public uclar da (health, auth/config, github login/callback, logout)
 		// IP basina hiz sinirlidir: kimlik dogrulamasiz oldugundan kotuye
@@ -696,6 +702,11 @@ func (m *Middleware) serveAuthenticated(w http.ResponseWriter, r *http.Request) 
 // next, kimligi dogrulanmis istegi asil isleyiciye verir. X-Zorven-Project
 // basligi bilinmeyen bir proje gosteriyorsa yazma istegi reddedilir.
 func (m *Middleware) next(w http.ResponseWriter, r *http.Request) {
+	// Yalniz kimlik cozme istegi (serveBugReport): baglami ver, isleyiciyi calistirma.
+	if p, ok := r.Context().Value(identityProbeKey{}).(*identityProbe); ok {
+		p.ctx = r.Context()
+		return
+	}
 	if bad, ok := r.Context().Value(ctxKeyProjectInvalid).(string); ok && bad != "" {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:

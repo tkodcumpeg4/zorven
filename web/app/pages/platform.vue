@@ -21,10 +21,25 @@ const clients = clientsPager.items
 const hostnames = hostnamesPager.items
 const abuseReports = abusePager.items
 
+// Hata bildirimleri /bugs sayfasindadir; sekme yalniz sayilari ve baglantiyi gosterir.
+const openBugCount = ref(0)
+const progressBugCount = ref(0)
+const bugCountsFailed = ref(false)
+async function loadBugCounts() {
+  try {
+    const [o, p] = await Promise.all((['open', 'in_progress'] as const).map(st => api.pageAdminBugReports({ limit: 1, offset: 0 }, st)))
+    openBugCount.value = o!.total ?? o!.items.length
+    progressBugCount.value = p!.total ?? p!.items.length
+    bugCountsFailed.value = false
+  } catch {
+    bugCountsFailed.value = true
+  }
+}
+
 const pending = ref(true)
 const switching = ref<string | null>(null)
 const freezing = ref<string | null>(null)
-const activeTab = ref<'tenants' | 'clients' | 'hostnames' | 'abuse'>('tenants')
+const activeTab = ref<'tenants' | 'clients' | 'hostnames' | 'abuse' | 'bugs'>('tenants')
 const error = ref('')
 
 async function loadData() {
@@ -34,7 +49,7 @@ async function loadData() {
     const [st] = await Promise.all([
       api.adminGetStats(),
       tenantsPager.reload(true), clientsPager.reload(true), hostnamesPager.reload(true),
-      abusePager.reload(true),
+      abusePager.reload(true), loadBugCounts(),
     ])
     stats.value = st
     // Ana listeler (kiracilar/istemciler/alan adlari/kotuye kullanim) basarisizsa hata goster.
@@ -207,6 +222,17 @@ onMounted(() => {
         <Icon name="lucide:shield-alert" class="size-3.5" :class="abuseReports.length ? 'text-danger' : ''" />
         <span>{{ t('platform.tabAbuse', { n: abusePager.total.value ?? abuseReports.length }) }}</span>
       </button>
+
+      <button
+        type="button"
+        class="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+        :class="activeTab === 'bugs' ? 'bg-surface-2 text-fg border border-line' : 'text-fg-muted hover:text-fg'"
+        data-testid="tab-bugs"
+        @click="activeTab = 'bugs'"
+      >
+        <Icon name="lucide:bug" class="size-3.5" :class="openBugCount ? 'text-accent' : ''" />
+        <span>{{ t('platform.tabBugs') }} ({{ openBugCount }})</span>
+      </button>
     </div>
 
     <!-- 1. Kiracılar Tablosu -->
@@ -376,6 +402,18 @@ onMounted(() => {
         </table>
       </div>
       <ListPager class="px-4 pb-3" :list="hostnamesPager" />
+    </PanelFrame>
+
+    <!-- Hata bildirimleri: ozet; liste ve yazisma /bugs sayfasinda -->
+    <PanelFrame v-if="activeTab === 'bugs'" :label="t('platform.allBugs')">
+      <div class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between" data-testid="bugs-summary">
+        <p v-if="bugCountsFailed" class="text-sm text-danger" role="alert">{{ t('platform.bugLoadFailed') }}</p>
+        <p v-else class="text-sm text-fg-muted">{{ t('platform.bugSummary', { open: openBugCount, progress: progressBugCount }) }}</p>
+        <NuxtLink to="/bugs?view=all" class="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-line px-3 py-1.5 text-xs text-fg hover:border-accent/40 hover:text-accent" data-testid="bugs-open-page">
+          <Icon name="lucide:messages-square" class="size-3.5" />
+          {{ t('platform.bugOpenPage') }}
+        </NuxtLink>
+      </div>
     </PanelFrame>
 
     <!-- 4. Kötüye Kullanım Bildirimleri -->

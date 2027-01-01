@@ -418,6 +418,13 @@ export type VerifyHostnameResponse = Hostname
 
 // --- FAZ 2: İstek inspector ---
 
+/** GET/POST /requests/capture yaniti. */
+export interface CaptureState {
+  enabled: boolean
+  /** Acmadan once onaylanmasi gereken metnin surumu (eski sunucu gondermez). */
+  notice_version?: string
+}
+
 export interface RequestDetail {
   id: string
   tunnel_id: string
@@ -837,6 +844,59 @@ export interface TunnelAlert {
   notify_email: string
   state: string // ok | firing
   last_changed_at?: string | null
+}
+
+export type BugReportStatus = 'open' | 'in_progress' | 'closed'
+
+export interface BugReportInput {
+  title: string
+  description: string
+  email?: string
+  source: 'site' | 'panel' | 'cli' | 'desktop'
+  version?: string
+  platform?: string
+  page?: string
+  diagnostics?: string
+}
+
+export interface BugReport {
+  id: string
+  title: string
+  description: string
+  email?: string
+  source: BugReportInput['source']
+  version?: string
+  platform?: string
+  page?: string
+  diagnostics?: string
+  tenant_id?: string
+  tenant_name?: string
+  user_email?: string
+  ip?: string
+  user_agent?: string
+  status: BugReportStatus
+  created_at: string
+  closed_at?: string | null
+  updated_at?: string
+  message_count?: number
+  unread?: boolean
+}
+
+/** GET /bug-reports/mine satiri. */
+export type BugReportRow = Pick<BugReport, 'id' | 'title' | 'source' | 'status' | 'created_at' | 'updated_at' | 'message_count' | 'unread'>
+
+export interface BugMessage {
+  id: string
+  author: 'admin' | 'reporter' | 'system'
+  author_name?: string
+  body: string
+  internal?: boolean
+  created_at: string
+}
+
+export interface BugReportDetail {
+  report: BugReport
+  messages: BugMessage[]
 }
 
 export interface AbuseReport {

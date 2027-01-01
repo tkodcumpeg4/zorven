@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.9] - 2027-01-01
+
+### Added
+- Bug reporting. Dashboard: a "Report a bug" button on every page and a "Bug reports" page with a message thread and a status (open, in progress, closed). Platform admins see every report, with a summary tab in the platform console.
+- `zorven bug` (alias `report-bug`) command and a bug report form in the desktop application, also reachable from the tray menu. Optional diagnostics are shown before sending and secrets are masked.
+- Public `POST /api/v1/bug-reports` endpoint (rate limited, no authentication required), thread endpoints under `/api/v1/bug-reports`, and an admin list under `/api/v1/admin/bug-reports`.
+- Notification e-mails for new reports and replies. Recipients are read from the file named by `ZORVEN_BUG_NOTIFY_FILE` (default `/app/state/bug-notify`, one address per line); without it they go to the platform owners, and otherwise to `support@<platform domain>`.
+
+### Changed
+- Desktop and CLI client version 0.5.9. Version 0.5.8 was not published separately in this repository; its changes (bug reporting in the client) are included here.
+- Enabling request capture now requires acknowledging a notice. `POST /api/v1/requests/capture` needs `acknowledged` and `notice_version`, and otherwise answers with `acknowledgement_required`. Disabling needs neither.
+- Replaying a request with a method other than GET, HEAD or OPTIONS now requires `confirm: true`, and otherwise answers with `confirmation_required`. The dashboard asks before replaying.
+- Closed bug reports are deleted 365 days after they were closed. Deleting an account removes the reporter's identity from their bug reports.
+
 ## [0.5.7] - 2027-01-01
 
 ### Changed

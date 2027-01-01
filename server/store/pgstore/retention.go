@@ -37,7 +37,13 @@ type RetentionResult struct {
 	AccessEvents int64
 	// DoorGrants, suresi dolmus/iptal edilmis web-door izinlerinin silme sayisi.
 	DoorGrants int64
+	// BugReports, kapatilali BugReportRetentionDays gecmis hata bildirimi silme sayisi.
+	BugReports int64
 }
+
+// BugReportRetentionDays: KAPATILMIS hata bildirimleri (yazismasiyla birlikte) kapanisindan bu kadar gun sonra
+// silinir. Acik bildirimler kapatilana kadar kalir.
+const BugReportRetentionDays = 365
 
 // RetentionDays, etkin saklama suresini (gun) doner. <=0: temizlik kapali.
 func RetentionDays() int {
@@ -75,6 +81,12 @@ func (s *Store) pruneRetentionAt(ctx context.Context, now time.Time, days int) (
 	res.IdempotencyKeys = n
 	if err != nil {
 		return res, fmt.Errorf("retention: idempotency_keys: %w", err)
+	}
+	// Kapatilmis hata bildirimleri de log saklamasindan bagimsizdir.
+	n, err = s.PruneBugReports(ctx, now.Add(-BugReportRetentionDays*24*time.Hour))
+	res.BugReports = n
+	if err != nil {
+		return res, fmt.Errorf("retention: bug_reports: %w", err)
 	}
 	if days <= 0 {
 		return res, nil

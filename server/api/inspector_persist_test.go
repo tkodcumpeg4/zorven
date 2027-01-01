@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"log/slog"
@@ -71,6 +72,14 @@ func TestCaptureForReadsFromPersistentBackend(t *testing.T) {
 	}
 	if _, ok := s.captureFor("baska", "req_1"); ok {
 		t.Fatal("baska kiraci goremez")
+	}
+	// Kalici depoda govde ve baslik DUZ METIN olarak durmaz.
+	b.mu.Lock()
+	rec := b.recs["req_1"]
+	stored := bytes.Join([][]byte{rec.Meta, rec.ReqHeaders, rec.RespHeaders, rec.ReqBody, rec.RespBody}, nil)
+	b.mu.Unlock()
+	if len(rec.ReqBody) == 0 || bytes.Contains(stored, []byte("govde")) || bytes.Contains(stored, []byte("Bearer abc")) {
+		t.Fatal("yakalama sifreli saklanmali")
 	}
 	member := captureOut(c, false)
 	if member["req_headers"].(map[string][]string)["Authorization"][0] != maskedHeaderValue {

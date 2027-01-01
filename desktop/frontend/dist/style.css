@@ -325,3 +325,13 @@ html.light .fly-conn.on{background:linear-gradient(135deg,#DCFCE7,var(--surface)
 .cs-group legend{font-weight:600;font-size:13.5px;padding:0 4px}
 .cs-group .hint{margin:0}
 .tel-json{max-height:260px;overflow:auto;margin:0;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:12px;user-select:text}
+
+/* Hata bildirimi penceresi */
+.bug-dlg{width:min(520px,92vw);max-height:88vh;overflow-y:auto;margin:auto;padding:20px;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:14px;--wails-draggable:no-drag}
+.bug-dlg::backdrop{background:rgba(0,0,0,.55)}
+.bug-dlg h2{margin:0 0 12px;font-size:16px}
+.bug-dlg .field{margin-bottom:10px;min-width:0}
+.bug-dlg textarea{resize:vertical;min-height:110px;font:inherit;color:var(--fg);user-select:text}
+.bug-dlg input.input{font-family:var(--sans)}
+.bug-diag{margin:8px 0 0;padding:10px;max-height:160px;overflow:auto;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;user-select:text}
+.bug-link{margin:16px auto 0;display:flex}

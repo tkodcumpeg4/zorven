@@ -75,6 +75,8 @@ var dmessages = map[string][4]string{
 	"tray.connect.tip":  {"Tüneli başlat", "Start the tunnel", "", ""},
 	"tray.stop":         {"Bağlantıyı kes", "Disconnect", "", ""},
 	"tray.stop.tip":     {"Tüneli durdur", "Stop the tunnel", "", ""},
+	"tray.bug":          {"Hata bildir", "Report a bug", "", ""},
+	"tray.bug.tip":      {"Zorven ekibine hata bildirimi gönder", "Send a bug report to the Zorven team", "", ""},
 	"tray.quit":         {"Çıkış", "Quit", "", ""},
 	"tray.quit.tip":     {"Uygulamayı tamamen kapat", "Close the application completely", "", ""},
 
