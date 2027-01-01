@@ -900,7 +900,7 @@ paths:
     get:
       tags: [Analytics]
       summary: Subscription and usage
-      description: "Scope: `analytics:read`"
+      description: "Scope: `analytics:read`. `usage.quota_period_start` (inclusive) and `usage.quota_period_end` (exclusive, when the counter resets) are the bounds of the organization's own quota period."
       responses:
         "200":
           description: Subscription

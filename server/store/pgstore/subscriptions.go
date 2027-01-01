@@ -114,16 +114,23 @@ func (s *Store) GetSubscription(ctx context.Context, tenantID string) (store.Sub
 	err := s.pool.QueryRow(ctx,
 		`SELECT tenant_id, plan, status, stripe_customer_id, stripe_subscription_id,
 		        current_period_end, max_clients, max_custom_domains, max_tunnels,
-		        bandwidth_limit_bytes, created_at, updated_at
+		        bandwidth_limit_bytes, created_at, updated_at, quota_anchor_at
 		 FROM subscriptions
 		 WHERE tenant_id = $1`, tenantID).
 		Scan(&sub.TenantID, &sub.Plan, &sub.Status, &stripeCustID, &stripeSubID,
 			&curPeriodEnd, &sub.MaxClients, &sub.MaxCustomDomains, &sub.MaxTunnels,
-			&sub.BandwidthLimitBytes, &sub.CreatedAt, &sub.UpdatedAt)
+			&sub.BandwidthLimitBytes, &sub.CreatedAt, &sub.UpdatedAt, &sub.QuotaAnchorAt)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		defaultSub := DefaultSubscriptionForPlan(tenantID, store.PlanFree)
 		_ = s.UpsertSubscription(ctx, defaultSub)
+		// Satirsiz (ya da az once Free olusturulan) kiracida capa = kurulus tarihi.
+		if err := s.pool.QueryRow(ctx,
+			`SELECT COALESCE(sub.quota_anchor_at, t.created_at)
+			 FROM tenants t LEFT JOIN subscriptions sub ON sub.tenant_id = t.id WHERE t.id = $1`,
+			tenantID).Scan(&defaultSub.QuotaAnchorAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return store.Subscription{}, err
+		}
 		return defaultSub, nil
 	}
 	if err != nil {
@@ -290,7 +297,12 @@ func (s *Store) GetTenantUsage(ctx context.Context, tenantID string) (store.Tena
 		return usage, err
 	}
 
-	currentPeriod := time.Now().UTC().Format("2006-01")
+	// Donem capaya baglidir: abonelik okunamazsa yanlis donemi gostermek yerine hata doner.
+	sub, err := s.GetSubscription(ctx, tenantID)
+	if err != nil {
+		return usage, err
+	}
+	currentPeriod, periodStart, periodEnd := store.QuotaPeriod(sub.QuotaAnchorAt, time.Now())
 	bytesIn, bytesOut, _ := s.GetBandwidthUsage(ctx, tenantID, currentPeriod)
 	totalBytes := bytesIn + bytesOut
 
@@ -302,6 +314,7 @@ func (s *Store) GetTenantUsage(ctx context.Context, tenantID string) (store.Tena
 	usage.TunnelsCount = tunnels
 	usage.BandwidthUsedBytes = totalBytes
 	usage.IsThrottled = isThrottled
+	usage.QuotaPeriodStart, usage.QuotaPeriodEnd = periodStart, periodEnd
 
 	return usage, nil
 }

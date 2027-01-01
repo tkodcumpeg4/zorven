@@ -332,6 +332,9 @@ export interface TenantUsage {
   custom_domains_count: number
   tunnels_count: number
   bandwidth_used_bytes: number
+  /** Kurulusa ozel kota donemi (RFC3339, 00:00 UTC; bitis haric). Eski sunucuda yok. */
+  quota_period_start?: string
+  quota_period_end?: string
   active_screen_streams: number
   is_throttled: boolean
 }

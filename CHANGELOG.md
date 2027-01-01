@@ -5,6 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The monthly traffic usage period is now per organization. It starts on the day of the month the subscription started (the organization's creation day when there is no subscription row), clamped to the last day in shorter months, and a plan change starts a new period. Existing counters for the current calendar month are carried over by the migration; older `YYYY-MM` rows remain as history. `GET /api/v1/subscription` now returns `quota_period_start` and `quota_period_end`, and the dashboard overview shows the period and the number of days until it resets.
+
 ## [0.5.9] - 2027-01-01
 
 ### Added

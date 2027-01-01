@@ -2730,5 +2730,8 @@
     "invalidMessage": "Mesaj 1 ile 8000 karakter arasında olmalı.",
     "forbidden": "Bu işlem için yetkiniz yok.",
     "actionFailed": "İşlem yapılamadı. Lütfen tekrar deneyin."
+  },
+  "billing": {
+    "quotaPeriod": "Dönem: {from} - {to} · {n} gün sonra sıfırlanır"
   }
 }

@@ -896,7 +896,7 @@ paths:
     get:
       tags: [Analytics]
       summary: Abonelik ve kullanım
-      description: "Kapsam: `analytics:read`"
+      description: "Kapsam: `analytics:read`. `usage.quota_period_start` (dahil) ve `usage.quota_period_end` (hariç, sayacın sıfırlandığı an) kuruluşa özel kota döneminin sınırlarıdır."
       responses:
         "200":
           description: Abonelik

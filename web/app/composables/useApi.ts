@@ -955,6 +955,8 @@ export function useApi() {
           custom_domains_count: 0,
           tunnels_count: 1,
           bandwidth_used_bytes: 120 * 1024 * 1024,
+          quota_period_start: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString(),
+          quota_period_end: new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString(),
           active_screen_streams: 0,
           is_throttled: false,
         },

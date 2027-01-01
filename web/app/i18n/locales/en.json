@@ -2730,5 +2730,8 @@
     "invalidMessage": "The message must be between 1 and 8000 characters.",
     "forbidden": "You are not allowed to do this.",
     "actionFailed": "The action could not be completed. Please try again."
+  },
+  "billing": {
+    "quotaPeriod": "Period: {from} - {to} · days until reset: {n}"
   }
 }

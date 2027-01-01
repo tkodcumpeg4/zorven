@@ -8,6 +8,7 @@ import (
 
 	"github.com/tkodcumpeg4/zorven/server/bandwidth"
 	"github.com/tkodcumpeg4/zorven/server/internal/testdb"
+	"github.com/tkodcumpeg4/zorven/server/store"
 	"github.com/tkodcumpeg4/zorven/server/store/pgstore"
 	"golang.org/x/time/rate"
 )
@@ -118,7 +119,11 @@ func TestLocalUsageRecorder_RecordAndFlush(t *testing.T) {
 		t.Fatalf("Flush: %v", err)
 	}
 
-	currentPeriod := time.Now().UTC().Format("2006-01")
+	sub, err := st.GetSubscription(ctx, ten.ID)
+	if err != nil {
+		t.Fatalf("GetSubscription: %v", err)
+	}
+	currentPeriod, _, _ := store.QuotaPeriod(sub.QuotaAnchorAt, time.Now())
 	in, out, err := st.GetBandwidthUsage(ctx, ten.ID, currentPeriod)
 	if err != nil {
 		t.Fatalf("GetBandwidthUsage: %v", err)

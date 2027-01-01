@@ -165,13 +165,16 @@ const avgCpu = computed(() => {
             :used="usage?.custom_domains_count || 0"
             :limit="null"
           />
-          <QuotaBar
-            :label="t('overview.quotaMonthlyData')"
-            :used="usage?.bandwidth_used_bytes || 0"
-            :limit="effectiveBandwidthBytes"
-            :custom-used-text="formatBytes(usage?.bandwidth_used_bytes || 0)"
-            :custom-limit-text="formatBytes(effectiveBandwidthBytes)"
-          />
+          <div class="min-w-0 space-y-1">
+            <QuotaBar
+              :label="t('overview.quotaMonthlyData')"
+              :used="usage?.bandwidth_used_bytes || 0"
+              :limit="effectiveBandwidthBytes"
+              :custom-used-text="formatBytes(usage?.bandwidth_used_bytes || 0)"
+              :custom-limit-text="formatBytes(effectiveBandwidthBytes)"
+            />
+            <QuotaPeriodLine :start="usage?.quota_period_start" :end="usage?.quota_period_end" />
+          </div>
         </div>
       </div>
     </div>

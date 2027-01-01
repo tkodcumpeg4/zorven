@@ -193,6 +193,8 @@ type Subscription struct {
 	BandwidthLimitBytes  int64      `json:"bandwidth_limit_bytes"`
 	CreatedAt            time.Time  `json:"created_at"`
 	UpdatedAt            time.Time  `json:"updated_at"`
+	// QuotaAnchorAt: kota doneminin capasi (0171; bkz. QuotaPeriod). Plan degisince yenilenir.
+	QuotaAnchorAt time.Time `json:"-"`
 
 	// Dinamik plan detaylari (plans tablosundan okunur)
 	PlanDetails *Plan `json:"plan_details,omitempty"`
@@ -206,6 +208,9 @@ type TenantUsage struct {
 	BandwidthUsedBytes  int64 `json:"bandwidth_used_bytes"`
 	ActiveScreenStreams int   `json:"active_screen_streams"`
 	IsThrottled         bool  `json:"is_throttled"`
+	// Kota donemi (QuotaPeriod): baslangic dahil, bitis haric, 00:00 UTC.
+	QuotaPeriodStart time.Time `json:"quota_period_start"`
+	QuotaPeriodEnd   time.Time `json:"quota_period_end"`
 }
 
 // Client, tunel acan ajan makine. api_contract.md §1 ile hizali.

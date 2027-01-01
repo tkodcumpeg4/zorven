@@ -90,7 +90,7 @@ func TestSubscriptions_LifecycleAndLimits(t *testing.T) {
 	}
 
 	// Bant genisligi ekleyelim
-	period := time.Now().UTC().Format("2006-01")
+	period, _, _ := store.QuotaPeriod(time.Now(), time.Now())
 	if err := s.RecordBandwidth(ctx, ten.ID, period, 1024, 2048); err != nil {
 		t.Fatalf("RecordBandwidth: %v", err)
 	}

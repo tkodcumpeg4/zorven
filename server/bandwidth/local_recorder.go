@@ -19,8 +19,8 @@ type LocalUsageRecorder struct {
 	states   map[string]*cachedState
 
 	deltasMu sync.Mutex
-	// deltas: donem ("2006-01") -> tenantID -> [bytesIn, bytesOut]. Donem
-	// anahtari, ay sonunda biriken trafigin yeni aya yazilmasini onler.
+	// deltas: donem anahtari (store.QuotaPeriod) -> tenantID -> [bytesIn, bytesOut].
+	// Anahtar, devirden once biriken trafigin yeni doneme yazilmasini onler.
 	deltas       map[string]map[string][2]int64
 	logMu        sync.Mutex
 	lastFlushLog time.Time
@@ -30,7 +30,7 @@ type LocalUsageRecorder struct {
 
 	// refreshEvery, onbellekteki kiraci durumunun DB'den (plan, kota, kullanim)
 	// yeniden yuklenme araligi. Plan/kota degisimi ve deneme bitisi en gec bu
-	// sure sonra uygulanir; ay donumu ise aninda (donem anahtari degisince).
+	// sure sonra uygulanir; kiracinin donem devri ise aninda (periodEnd gecilince).
 	refreshEvery time.Duration
 	// now, testlerde saati sabitlemek icin.
 	now func() time.Time
@@ -40,10 +40,18 @@ type LocalUsageRecorder struct {
 const stateRefreshInterval = time.Minute
 
 // cachedState, kiracinin canli durumu + ne zaman/hangi donem icin yuklendigi.
+// Yayinlandiktan sonra degistirilmez (yenisi konur); kilitsiz okunabilir.
 type cachedState struct {
-	state    *TenantRuntimeState
-	period   string // "2006-01"
-	loadedAt time.Time
+	state *TenantRuntimeState
+	// period/start/end: yuklendigi andaki capaya gore kiracinin kota donemi.
+	period     string
+	start, end time.Time
+	loadedAt   time.Time
+}
+
+// covers, now'in yuklu donemin icinde olup olmadigi.
+func (c *cachedState) covers(now time.Time) bool {
+	return c != nil && !now.Before(c.start) && now.Before(c.end)
 }
 
 func NewLocalRecorder(st store.Store) *LocalUsageRecorder {
@@ -61,8 +69,8 @@ func NewLocalRecorder(st store.Store) *LocalUsageRecorder {
 }
 
 // fresh, onbellek kaydinin hala gecerli olup olmadigini soyler.
-func (r *LocalUsageRecorder) fresh(c *cachedState, period string, now time.Time) bool {
-	return c != nil && c.period == period && now.Sub(c.loadedAt) < r.refreshEvery
+func (r *LocalUsageRecorder) fresh(c *cachedState, now time.Time) bool {
+	return c.covers(now) && now.Sub(c.loadedAt) < r.refreshEvery
 }
 
 // Invalidate, kiracinin onbellekteki durumunu atar; bir sonraki istek planı,
@@ -74,16 +82,23 @@ func (r *LocalUsageRecorder) Invalidate(tenantID string) {
 }
 
 // GetOrCreateState, kiracinin bellek ici durumunu doner; yoksa ya da bayatsa
-// (refreshEvery doldu / ay dondu) DB'den yeniden yukler.
+// (refreshEvery doldu / kota donemi devretti) DB'den yeniden yukler.
 func (r *LocalUsageRecorder) GetOrCreateState(ctx context.Context, tenantID string) (*TenantRuntimeState, error) {
-	now := r.now().UTC()
-	period := now.Format("2006-01")
+	c, err := r.load(ctx, tenantID, r.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	return c.state, nil
+}
 
+// load, GetOrCreateState'in donem bilgisini de veren hali. Onbellek tazeyse kilit okumasi disinda
+// is yapmaz (donem anahtari her olayda yeniden hesaplanmaz).
+func (r *LocalUsageRecorder) load(ctx context.Context, tenantID string, now time.Time) (*cachedState, error) {
 	r.statesMu.RLock()
 	c := r.states[tenantID]
 	r.statesMu.RUnlock()
-	if r.fresh(c, period, now) {
-		return c.state, nil
+	if r.fresh(c, now) {
+		return c, nil
 	}
 
 	r.statesMu.Lock()
@@ -91,21 +106,24 @@ func (r *LocalUsageRecorder) GetOrCreateState(ctx context.Context, tenantID stri
 
 	// Double-check lock
 	c = r.states[tenantID]
-	if r.fresh(c, period, now) {
-		return c.state, nil
+	if r.fresh(c, now) {
+		return c, nil
 	}
 
 	sub, err := r.st.GetSubscription(ctx, tenantID)
 	if err != nil {
 		// DB gecici olarak erisilemezse ayni donem icindeki eski durumu koru
 		// (fail-stale); bir sonraki denemeyi refreshEvery kadar ertele.
-		if c != nil && c.period == period {
-			c.loadedAt = now
-			return c.state, nil
+		if c.covers(now) {
+			stale := *c
+			stale.loadedAt = now
+			r.states[tenantID] = &stale
+			return &stale, nil
 		}
 		return nil, err
 	}
 
+	period, start, end := store.QuotaPeriod(sub.QuotaAnchorAt, now)
 	bytesIn, bytesOut, _ := r.st.GetBandwidthUsage(ctx, tenantID, period)
 	usedSoFar := bytesIn + bytesOut
 	// Henuz DB'ye aktarilmamis (10 sn tamponu) tuketim de sayilir; yoksa
@@ -128,8 +146,9 @@ func (r *LocalUsageRecorder) GetOrCreateState(ctx context.Context, tenantID stri
 	}
 
 	s := NewTenantRuntimeState(tenantID, sub.Plan, 0 /* acik surum: aylik trafik limiti yok */, usedSoFar, normalMbps, throttledMbps)
-	r.states[tenantID] = &cachedState{state: s, period: period, loadedAt: now}
-	return s, nil
+	c = &cachedState{state: s, period: period, start: start, end: end, loadedAt: now}
+	r.states[tenantID] = c
+	return c, nil
 }
 
 // Record, bir bant genisligi tuketim olayini isler.
@@ -138,16 +157,16 @@ func (r *LocalUsageRecorder) Record(ctx context.Context, event UsageEvent) error
 		return nil
 	}
 
-	state, err := r.GetOrCreateState(ctx, event.TenantID)
+	c, err := r.load(ctx, event.TenantID, r.now().UTC())
 	if err != nil {
 		return err
 	}
 
 	// 1. Bellek sayacini atomik guncelle ve kota asimini kontrol et
-	state.Record(event.BytesIn, event.BytesOut)
+	c.state.Record(event.BytesIn, event.BytesOut)
 
-	// 2. 10 saniyelik DB flush tamponuna ekle
-	period := r.now().UTC().Format("2006-01")
+	// 2. 10 saniyelik DB flush tamponuna ekle. Anahtar, sayacin ait oldugu donemdir.
+	period := c.period
 	r.deltasMu.Lock()
 	byTenant := r.deltas[period]
 	if byTenant == nil {
